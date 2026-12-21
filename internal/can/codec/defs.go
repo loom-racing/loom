@@ -1,33 +1,35 @@
-// Package encoder turns bus signals into periodic CAN frames, driven by a
-// TOML frame definition (a small, write-only cousin of DBC). It drives
-// instrument clusters and other real car modules that expect to see a
-// running car on the bus.
+// Package codec maps between bus signals and CAN frames using TOML frame
+// definitions, a small cousin of DBC. One definition describes the layout;
+// the can.encoder module uses it to send frames (instrument clusters, car
+// modules) and can.decoder to read them (DIY pedals, shifter, handbrake).
 //
-// Definition format (see defs/rx8.toml):
+// Definition format (see defs/rx8.toml and defs/diy.toml):
 //
 //	[[frame]]
 //	id = 0x201
 //	length = 8
-//	period = "20ms"
+//	period = "20ms"        # encoder: send interval
+//	timeout = "100ms"      # decoder: frame counts as lost after this
+//	online = "input.pedals.online"  # decoder: 1 while frames arrive, 0 after timeout
 //	  [[frame.field]]
-//	  signal = "car.rpm"   # or: value = 1 for a constant
+//	  signal = "car.rpm"   # or (encoder only): value = 1 for a constant
 //	  byte = 0             # first byte
 //	  bit = 0              # lowest bit inside the byte (sub-byte fields)
 //	  bits = 16            # width; multi-byte fields must be byte-aligned
 //	  order = "big"        # or "little"
-//	  scale = 3.85         # raw = value * scale + offset
+//	  signed = false       # two's complement
+//	  scale = 3.85         # raw = value * scale + offset (decoder inverts it)
 //	  offset = 0
-//	  min = 0              # clamp the value before scaling
+//	  min = 0              # clamp the value
 //	  max = 11000
-//	  default = 0          # used when the signal is missing or stale
-//	  threshold = 0.5      # 1-bit fields: raw = value >= threshold
-//	  invert = false       # 1-bit fields: flip the result
-//	  map = [[-1, 0x0200], [0, 0x0300]]  # value (rounded) -> raw, overrides scale
-//	  map_else = 0         # raw value when no map entry matches
-package encoder
+//	  default = 0          # encoder: used when the signal is missing or stale
+//	  threshold = 0.5      # encoder, 1-bit fields: raw = value >= threshold
+//	  invert = false       # 1-bit fields: flip the bit
+//	  map = [[-1, 0x0200], [0, 0x0300]]  # [value, raw] pairs, overrides scale
+//	  map_else = 0         # encoder: raw value when no map entry matches
+package codec
 
 import (
-	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -38,21 +40,11 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/loom-racing/loom/internal/bus"
 	"github.com/loom-racing/loom/internal/can"
-	"github.com/loom-racing/loom/internal/module"
 )
 
 //go:embed defs/*.toml
 var builtinDefs embed.FS
-
-func init() {
-	module.Register(module.Type{
-		Name:        "can.encoder",
-		Description: "Send bus signals as periodic CAN frames (e.g. RX8 cluster)",
-		New:         newModule,
-	})
-}
 
 type Definition struct {
 	Name        string     `toml:"name"`
@@ -65,6 +57,8 @@ type FrameDef struct {
 	Extended bool          `toml:"extended"`
 	Length   int           `toml:"length"`
 	Period   time.Duration `toml:"period"`
+	Timeout  time.Duration `toml:"timeout"`
+	Online   string        `toml:"online"`
 	Enabled  *bool         `toml:"enabled"`
 	Comment  string        `toml:"comment"`
 	Fields   []FieldDef    `toml:"field"`
@@ -77,6 +71,7 @@ type FieldDef struct {
 	Bit       int       `toml:"bit"`
 	Bits      int       `toml:"bits"`
 	Order     string    `toml:"order"`
+	Signed    bool      `toml:"signed"`
 	Scale     *float64  `toml:"scale"`
 	Offset    float64   `toml:"offset"`
 	Min       *float64  `toml:"min"`
@@ -111,6 +106,15 @@ func BuiltinDefinitions() []string {
 	return out
 }
 
+// BuiltinDefinitionText returns the TOML source of a built-in definition.
+func BuiltinDefinitionText(name string) (string, error) {
+	data, err := builtinDefs.ReadFile("defs/" + name + ".toml")
+	if err != nil {
+		return "", fmt.Errorf("no built-in definition %q (have: %s)", name, strings.Join(BuiltinDefinitions(), ", "))
+	}
+	return string(data), nil
+}
+
 func ParseDefinition(text string) (*Definition, error) {
 	var d Definition
 	if _, err := toml.Decode(text, &d); err != nil {
@@ -123,12 +127,12 @@ func (d *Definition) validate() error {
 	var errs []error
 	for i := range d.Frames {
 		f := &d.Frames[i]
-		where := fmt.Sprintf("frame %03X", f.ID)
+		where := f.where()
 		if err := (can.Frame{ID: f.ID, Extended: f.Extended, Len: uint8(min(max(f.Length, 0), 255))}).Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", where, err))
 		}
-		if f.Period <= 0 {
-			errs = append(errs, fmt.Errorf("%s: period must be > 0", where))
+		if f.Period < 0 || f.Timeout < 0 {
+			errs = append(errs, fmt.Errorf("%s: negative period or timeout", where))
 		}
 		for j := range f.Fields {
 			fd := &f.Fields[j]
@@ -145,6 +149,10 @@ func (d *Definition) validate() error {
 	}
 	return errors.Join(errs...)
 }
+
+func (f *FrameDef) where() string { return fmt.Sprintf("frame %03X", f.ID) }
+
+func (f *FrameDef) enabled() bool { return f.Enabled == nil || *f.Enabled }
 
 func (fd *FieldDef) label() string {
 	if fd.Signal != "" {
@@ -167,6 +175,8 @@ func (fd *FieldDef) validate(length int) error {
 		return errors.New("multi-byte fields must be byte-aligned and a whole number of bytes")
 	case fd.Order != "big" && fd.Order != "little":
 		return errors.New(`order must be "big" or "little"`)
+	case fd.Scale != nil && *fd.Scale == 0:
+		return errors.New("scale must not be 0")
 	}
 	nbytes := max(1, fd.Bits/8)
 	if fd.Byte < 0 || fd.Byte+nbytes > length {
@@ -180,14 +190,34 @@ func (fd *FieldDef) validate(length int) error {
 	return nil
 }
 
-// Raw computes a field's raw value from a signal value.
-func (fd *FieldDef) Raw(v float64) uint32 {
+func (fd *FieldDef) scale() float64 {
+	if fd.Scale != nil {
+		return *fd.Scale
+	}
+	return 1
+}
+
+func (fd *FieldDef) clamp(v float64) float64 {
 	if fd.Min != nil {
 		v = math.Max(v, *fd.Min)
 	}
 	if fd.Max != nil {
 		v = math.Min(v, *fd.Max)
 	}
+	return v
+}
+
+// rawRange is the representable raw range of the field.
+func (fd *FieldDef) rawRange() (lo, hi int64) {
+	if fd.Signed {
+		return -(int64(1) << (fd.Bits - 1)), int64(1)<<(fd.Bits-1) - 1
+	}
+	return 0, int64(1)<<fd.Bits - 1
+}
+
+// Raw computes a field's raw bits from a signal value (encoding).
+func (fd *FieldDef) Raw(v float64) uint32 {
+	v = fd.clamp(v)
 	var raw int64
 	switch {
 	case len(fd.Map) > 0:
@@ -204,20 +234,42 @@ func (fd *FieldDef) Raw(v float64) uint32 {
 			raw = 1
 		}
 	default:
-		scale := 1.0
-		if fd.Scale != nil {
-			scale = *fd.Scale
-		}
-		raw = int64(math.Round(v*scale + fd.Offset))
+		raw = int64(math.Round(v*fd.scale() + fd.Offset))
 	}
 	if fd.Invert && fd.Bits == 1 {
 		raw ^= 1
 	}
-	maxRaw := int64(1)<<fd.Bits - 1
-	return uint32(min(max(raw, 0), maxRaw))
+	lo, hi := fd.rawRange()
+	raw = min(max(raw, lo), hi)
+	return uint32(raw) & uint32(int64(1)<<fd.Bits-1)
 }
 
-// put writes raw into data according to the field layout.
+// FromRaw computes a signal value from a field's raw bits (decoding). ok is
+// false for a mapped field whose raw value has no map entry.
+func (fd *FieldDef) FromRaw(bits uint32) (v float64, ok bool) {
+	raw := int64(bits)
+	if fd.Signed && bits&(1<<(fd.Bits-1)) != 0 {
+		raw -= int64(1) << fd.Bits
+	}
+	if fd.Invert && fd.Bits == 1 {
+		raw ^= 1
+	}
+	switch {
+	case len(fd.Map) > 0:
+		for _, m := range fd.Map {
+			if m[1] == raw {
+				return fd.clamp(float64(m[0])), true
+			}
+		}
+		return 0, false
+	case fd.Bits == 1 && fd.Threshold != nil:
+		return float64(raw), true
+	default:
+		return fd.clamp((float64(raw) - fd.Offset) / fd.scale()), true
+	}
+}
+
+// put writes raw bits into data according to the field layout.
 func (fd *FieldDef) put(data *[8]byte, raw uint32) {
 	if fd.Bits <= 8 {
 		mask := byte(1<<fd.Bits-1) << fd.Bit
@@ -235,117 +287,21 @@ func (fd *FieldDef) put(data *[8]byte, raw uint32) {
 	}
 }
 
-// Lookup returns the current value of a signal.
-type Lookup func(signal string) (float64, bool)
-
-// Encode builds a frame from the definition and current signal values.
-func (f *FrameDef) Encode(get Lookup) can.Frame {
-	out := can.Frame{ID: f.ID, Extended: f.Extended, Len: uint8(f.Length)}
-	for i := range f.Fields {
-		fd := &f.Fields[i]
-		v := fd.Default
-		if fd.Value != nil {
-			v = *fd.Value
-		} else if got, ok := get(fd.Signal); ok {
-			v = got
+// get reads raw bits from data according to the field layout.
+func (fd *FieldDef) get(data *[8]byte) uint32 {
+	if fd.Bits <= 8 {
+		return uint32(data[fd.Byte]>>fd.Bit) & (1<<fd.Bits - 1)
+	}
+	n := fd.Bits / 8
+	var raw uint32
+	for i := range n {
+		var b byte
+		if fd.Order == "big" {
+			b = data[fd.Byte+n-1-i]
+		} else {
+			b = data[fd.Byte+i]
 		}
-		fd.put(&out.Data, fd.Raw(v))
+		raw |= uint32(b) << (8 * i)
 	}
-	return out
-}
-
-// Encoder is the can.encoder module.
-type Encoder struct {
-	Port  string
-	Def   *Definition
-	Stale time.Duration // signal older than this counts as missing
-}
-
-func newModule(decode module.DecodeFunc) (module.Module, error) {
-	opts := struct {
-		CAN        string        `toml:"can"`
-		Definition string        `toml:"definition"`
-		Stale      time.Duration `toml:"stale"`
-	}{CAN: "rig", Stale: time.Second}
-	if err := decode(&opts); err != nil {
-		return nil, err
-	}
-	if opts.Definition == "" {
-		return nil, fmt.Errorf("definition is required (built-in: %s, or a file path)",
-			strings.Join(BuiltinDefinitions(), ", "))
-	}
-	def, err := LoadDefinition(opts.Definition)
-	if err != nil {
-		return nil, err
-	}
-	return &Encoder{Port: opts.CAN, Def: def, Stale: opts.Stale}, nil
-}
-
-func (e *Encoder) Run(ctx context.Context, env module.Env) error {
-	port, err := env.CAN.Port(e.Port)
-	if err != nil {
-		return err
-	}
-	get := e.lookup(env.Bus)
-	env.Log.Info("sending frames", "definition", e.Def.Name, "can", e.Port, "frames", len(e.Def.Frames))
-
-	// One goroutine per frame keeps each period exact and independent.
-	errc := make(chan error, len(e.Def.Frames))
-	n := 0
-	for i := range e.Def.Frames {
-		f := &e.Def.Frames[i]
-		if f.Enabled != nil && !*f.Enabled {
-			continue
-		}
-		n++
-		go func() {
-			t := time.NewTicker(f.Period)
-			defer t.Stop()
-			var lastErr string
-			for {
-				select {
-				case <-ctx.Done():
-					errc <- nil
-					return
-				case <-t.C:
-				}
-				// Send errors (bus down, no ACK) are expected while hardware is
-				// missing; the port counts them. Log only when they change.
-				if err := port.Send(f.Encode(get)); err != nil {
-					if err.Error() != lastErr {
-						env.Log.Debug("send failed", "id", fmt.Sprintf("%03X", f.ID), "err", err)
-						lastErr = err.Error()
-					}
-				} else {
-					lastErr = ""
-				}
-			}
-		}()
-	}
-	if n == 0 {
-		<-ctx.Done() // nothing to send, but don't look like a crash
-	}
-	for range n {
-		<-errc
-	}
-	return nil
-}
-
-func (e *Encoder) lookup(b *bus.Bus) Lookup {
-	return func(name string) (float64, bool) {
-		u, ok := b.Get(name)
-		if !ok || (e.Stale > 0 && time.Since(u.Time) > e.Stale) {
-			return 0, false
-		}
-		return u.Value, true
-	}
-}
-
-// BuiltinDefinitionText returns the TOML source of a built-in definition.
-func BuiltinDefinitionText(name string) (string, error) {
-	data, err := builtinDefs.ReadFile("defs/" + name + ".toml")
-	if err != nil {
-		return "", fmt.Errorf("no built-in definition %q (have: %s)", name, strings.Join(BuiltinDefinitions(), ", "))
-	}
-	return string(data), nil
+	return raw
 }

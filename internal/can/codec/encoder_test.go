@@ -1,4 +1,4 @@
-package encoder
+package codec
 
 import (
 	"context"
@@ -111,7 +111,6 @@ period = "10ms"
 
 func TestValidation(t *testing.T) {
 	bad := map[string]string{
-		"no period":    "[[frame]]\nid=1\nlength=1\n[[frame.field]]\nvalue=1\n",
 		"past end":     "[[frame]]\nid=1\nlength=1\nperiod=\"1s\"\n[[frame.field]]\nvalue=1\nbyte=1\n",
 		"crosses byte": "[[frame]]\nid=1\nlength=2\nperiod=\"1s\"\n[[frame.field]]\nvalue=1\nbit=6\nbits=4\n",
 		"unaligned":    "[[frame]]\nid=1\nlength=2\nperiod=\"1s\"\n[[frame.field]]\nvalue=1\nbit=1\nbits=16\n",
@@ -144,7 +143,7 @@ func TestModuleSendsFramesAndHandlesStaleSignals(t *testing.T) {
 	defer sub.Close()
 
 	b := bus.New()
-	m, err := newModule(func(v any) error {
+	m, err := newEncoder(func(v any) error {
 		o := v.(*struct {
 			CAN        string        `toml:"can"`
 			Definition string        `toml:"definition"`

@@ -16,7 +16,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/loom-racing/loom/internal/can/encoder"
+	"github.com/loom-racing/loom/internal/can/codec"
 	"github.com/loom-racing/loom/internal/config"
 	"github.com/loom-racing/loom/internal/daemon"
 	"github.com/loom-racing/loom/internal/ipc"
@@ -118,10 +118,10 @@ func runGame(args []string, log *slog.Logger) int {
 
 func printDef(args []string) int {
 	if len(args) != 1 {
-		fmt.Fprintf(os.Stderr, "usage: loom can-def <name>\nbuilt-in: %v\n", encoder.BuiltinDefinitions())
+		fmt.Fprintf(os.Stderr, "usage: loom can-def <name>\nbuilt-in: %v\n", codec.BuiltinDefinitions())
 		return 2
 	}
-	data, err := encoder.BuiltinDefinitionText(args[0])
+	data, err := codec.BuiltinDefinitionText(args[0])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
