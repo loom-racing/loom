@@ -23,6 +23,7 @@ func TestShiftLight(t *testing.T) {
 		return len(sent) > 0 && sent[len(sent)-1].ID == 0x3F0 && sent[len(sent)-1].Data[0] == 1
 	})
 
+	h.WaitFor(t, h.Port("rig").Subscribed)
 	h.Port("rig").Receive(sdk.Frame{ID: 0x101, Data: []byte{9}}, sdk.Frame{ID: 0x100, Data: []byte{3}})
 	h.WaitFor(t, func() bool { v, _ := h.Value("example.button"); return v == 3 })
 }

@@ -5,6 +5,7 @@
 //	stop := h.Start(t, mod)
 //	defer stop()
 //	h.Inject(sdk.Signal{Name: "car.speed", Value: 20})
+//	h.WaitFor(t, h.Port("rig").Subscribed) // the module subscribes asynchronously
 //	h.Port("rig").Receive(sdk.Frame{ID: 0x5C1, Data: []byte{1}})
 //	h.WaitFor(t, func() bool { return len(h.Port("rig").Sent()) > 0 })
 package sdktest
@@ -253,6 +254,17 @@ func (p *Port) Sent() []sdk.Frame {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]sdk.Frame(nil), p.sent...)
+}
+
+// Subscribed reports whether the module has subscribed to this port. Wait
+// for it before Receive: frames received before that are lost, as on a
+// real bus.
+//
+//	h.WaitFor(t, h.Port("rig").Subscribed)
+func (p *Port) Subscribed() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.subs) > 0
 }
 
 // Receive delivers frames to the module's subscriptions as if they came
