@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @source "../templates";
+@source "../static/js";
 
 @layer components {
   .nav-link { @apply block rounded-md px-3 py-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100; }
@@ -9,4 +10,10 @@
   .card-title { @apply mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-500; }
   .badge { @apply mr-1 text-xs font-medium; }
   .code { @apply rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-sm text-amber-300; }
+  .kbd { @apply rounded border border-zinc-700 bg-zinc-800 px-1.5 font-mono text-xs text-zinc-200; }
+  .input { @apply rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none; }
+  .btn { @apply rounded-md bg-zinc-800 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-700; }
+  .btn-primary { @apply bg-amber-400 font-medium text-zinc-950 hover:bg-amber-300; }
 }
+
+[x-cloak] { display: none !important; }

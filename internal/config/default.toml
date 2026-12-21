@@ -1,8 +1,17 @@
-# loom configuration. Copy to ~/.config/loom/config.toml to customise.
+# loom configuration. Copy to ~/.config/loom/config.toml to customise
+# (`loom default-config > ~/.config/loom/config.toml`).
 
 [web]
 # The UI has no authentication: keep it on localhost.
 listen = "127.0.0.1:8420"
+
+# CAN ports shared by modules and the CAN workbench. interface is a
+# SocketCAN interface (can0, vcan0) or "virtual:<name>" for an in-process
+# bus that needs no kernel setup. Missing interfaces are retried every second,
+# so the adapter can be plugged in at any time.
+[[can]]
+name = "rig"
+interface = "can0"
 
 # BeamNG.drive: enable OutGauge in Options > Other > Protocols,
 # IP 127.0.0.1, port 4444.
@@ -11,3 +20,14 @@ type = "beamng.outgauge"
 name = "beamng"
 [module.options]
 listen = "127.0.0.1:4444"
+
+# Mazda RX8 instrument cluster on the rig bus. definition is a built-in
+# name or a path to your own frame definition (start from the built-in one:
+# internal/can/encoder/defs/rx8.toml).
+[[module]]
+type = "can.encoder"
+name = "rx8-cluster"
+[module.options]
+can = "rig"
+definition = "rx8"
+stale = "1s"

@@ -7,7 +7,7 @@ func TestDefaultConfigParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Web.Listen != "127.0.0.1:8420" || len(c.Modules) != 1 {
+	if c.Web.Listen != "127.0.0.1:8420" || len(c.Modules) != 2 || len(c.CAN) != 1 {
 		t.Fatalf("unexpected default config: %+v", c)
 	}
 	var opts struct{ Listen string }

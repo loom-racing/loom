@@ -13,6 +13,7 @@ import (
 	"html/template"
 	"io/fs"
 	"math"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ var funcs = template.FuncMap{
 // Handler builds the UI for a daemon.
 func Handler(d *daemon.Daemon) http.Handler {
 	s := &Server{d: d, pages: map[string]*template.Template{}}
-	for _, page := range []string{"dashboard", "signals"} {
+	for _, page := range []string{"dashboard", "signals", "can"} {
 		s.pages[page] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS,
 			"templates/layout.html", "templates/partials.html", "templates/"+page+".html"))
 	}
@@ -67,7 +68,8 @@ func Handler(d *daemon.Daemon) http.Handler {
 		json.NewEncoder(w).Encode(d.Bus.Snapshot(patterns(r.URL.Query().Get("filter"))...))
 	})
 	mux.HandleFunc("GET /events", s.events)
-	return mux
+	s.canRoutes(mux)
+	return localOnly(http.NewCrossOriginProtection().Handler(mux))
 }
 
 func (s *Server) dashboardData() map[string]any {
@@ -159,4 +161,23 @@ func fmtValue(v float64) string {
 	default:
 		return fmt.Sprintf("%.3f", v)
 	}
+}
+
+// localOnly rejects requests whose Host isn't a loopback name, so a web page
+// using DNS rebinding can't talk to the UI. CrossOriginProtection (applied
+// inside) stops other sites from POSTing to it, which matters because the
+// API can put arbitrary frames on a bus wired to real hardware.
+func localOnly(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if hn, _, err := net.SplitHostPort(host); err == nil {
+			host = hn
+		}
+		switch strings.Trim(host, "[]") {
+		case "localhost", "127.0.0.1", "::1":
+			h.ServeHTTP(w, r)
+		default:
+			http.Error(w, "loom only answers on localhost", http.StatusForbidden)
+		}
+	})
 }

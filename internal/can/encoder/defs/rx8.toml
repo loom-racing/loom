@@ -1,0 +1,165 @@
+# Mazda RX8 (SE3P) instrument cluster, 500 kbit/s high-speed CAN.
+#
+# Source: https://github.com/Antipixel/RX8-Dash (README + src/messages).
+# Where its README and code disagree, the choice is noted. Values marked
+# CALIBRATE are educated guesses: verify them on the real cluster with the
+# CAN workbench and copy this file to adjust (definition = "/path/rx8.toml").
+#
+# The cluster needs 0x420 at least every couple of seconds, or it lights every
+# warning lamp and parks the oil/coolant needles. Frames are sent all the
+# time, not only during a game; stale signals fall back to their defaults,
+# so the needles drop back to idle values when the game stops.
+
+name = "rx8"
+description = "Mazda RX8 instrument cluster"
+
+[[frame]]
+id = 0x201
+length = 8
+period = "20ms"
+comment = "PCM: engine speed and vehicle speed"
+
+  [[frame.field]]
+  signal = "car.rpm"
+  byte = 0
+  bits = 16
+  scale = 3.85          # raw = rpm * 3.85
+  min = 0
+  max = 11000
+
+  [[frame.field]]
+  signal = "car.speed"  # m/s
+  byte = 4
+  bits = 16
+  # (km/h + 100) * 100 = m/s * 360 + 10000. The README's formula; the code
+  # references an undefined VEHICLE_SPEED_BASE. CALIBRATE if the speedo is off.
+  scale = 360
+  offset = 10000
+  min = 0
+  max = 83.05           # 299 km/h, the digital speedo's limit
+
+[[frame]]
+id = 0x420
+length = 7
+period = "100ms"
+comment = "PCM: coolant temperature and engine warning lights"
+
+  [[frame.field]]
+  signal = "car.water_temp"  # °C
+  byte = 0
+  bits = 8
+  # CALIBRATE. Reference code treats this as 0..1 * 255 yet defaults to 150;
+  # other RX8 projects use ~145 for a normal-temperature needle. Guess:
+  # raw = °C + 55 (90 °C -> 145).
+  offset = 55
+  default = 90
+
+  [[frame.field]]
+  signal = "car.oil_pressure"  # bar
+  byte = 4
+  bit = 0
+  threshold = 0.2              # 1 = oil pressure OK (needle in normal range)
+  default = 1
+  comment = "oil pressure gauge"
+
+  [[frame.field]]
+  value = 0
+  byte = 5
+  bit = 6
+  comment = "check engine light"
+
+  [[frame.field]]
+  signal = "car.water_temp"
+  byte = 6
+  bit = 2
+  threshold = 120
+  default = 90
+  comment = "overheating light"
+
+  [[frame.field]]
+  signal = "car.light.battery"
+  byte = 6
+  bit = 6
+  comment = "battery light"
+
+  [[frame.field]]
+  value = 0
+  byte = 6
+  bit = 7
+  comment = "oil level light"
+
+[[frame]]
+id = 0x212
+length = 6
+period = "100ms"
+comment = "ABS/DSC: brake, ABS, DSC and traction lights"
+
+  [[frame.field]]
+  value = 0             # 1 = "DSC OFF" light
+  byte = 3
+  bit = 2
+  comment = "DSC off"
+
+  [[frame.field]]
+  signal = "car.light.abs"
+  byte = 4
+  bit = 3
+
+  [[frame.field]]
+  signal = "car.light.handbrake"
+  byte = 4
+  bit = 6
+  comment = "brake / handbrake light"
+
+  [[frame.field]]
+  signal = "car.light.tc"
+  byte = 5
+  bit = 5
+  # Flashing traction light (bit 4 = solid). The reference notes it only
+  # works while the DSC OFF flag is set: CALIBRATE.
+  comment = "traction control active (flashing)"
+
+[[frame]]
+id = 0x231
+length = 2
+period = "100ms"
+comment = "TCM: gear indicator (automatic clusters) and AT warning"
+
+  [[frame.field]]
+  signal = "car.gear"   # -1 R, 0 N, 1..6
+  byte = 0
+  bits = 16
+  # Manual-mode gears carry the 0x0080 flag. Bit 1.6 is the AT warning light.
+  map = [[-1, 0x0200], [0, 0x0300], [1, 0x1080], [2, 0x2080], [3, 0x3080],
+         [4, 0x4080], [5, 0x5080], [6, 0x6080]]
+  map_else = 0x0300
+  default = 0
+
+[[frame]]
+id = 0x300
+length = 8            # README says 1 byte; the reference code sends 8
+period = "100ms"
+comment = "EPS: power steering warning light"
+
+  [[frame.field]]
+  value = 0
+  byte = 0
+  bit = 7
+
+[[frame]]
+id = 0x650
+length = 1
+period = "100ms"
+comment = "PCM: cruise control lights"
+
+  [[frame.field]]
+  value = 0
+  byte = 0
+  bit = 6
+  comment = "cruise active"
+
+  [[frame.field]]
+  value = 0
+  byte = 0
+  bit = 7
+  comment = "cruise main"

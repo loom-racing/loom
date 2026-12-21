@@ -4,6 +4,7 @@
 //	loom run [-config path] -- %command%  Steam launch-option wrapper
 //	loom default-config                   print the built-in config
 //	loom modules                          list available module types
+//	loom can-def <name>                   print a built-in CAN frame definition
 package main
 
 import (
@@ -15,6 +16,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/loom-racing/loom/internal/can/encoder"
 	"github.com/loom-racing/loom/internal/config"
 	"github.com/loom-racing/loom/internal/daemon"
 	"github.com/loom-racing/loom/internal/ipc"
@@ -40,6 +42,8 @@ func main() {
 		os.Exit(runGame(args, log))
 	case "default-config":
 		fmt.Print(config.DefaultTOML())
+	case "can-def":
+		os.Exit(printDef(args))
 	case "modules":
 		for _, t := range module.Types() {
 			fmt.Printf("%-24s %s\n", t.Name, t.Description)
@@ -59,6 +63,7 @@ func usage() {
   loom run [-config path] -- %command%  Steam launch-option wrapper
   loom default-config                   print the built-in config
   loom modules                          list available module types
+  loom can-def <name>                   print a built-in CAN frame definition
 `)
 }
 
@@ -109,4 +114,18 @@ func runGame(args []string, log *slog.Logger) int {
 			}
 		},
 	})
+}
+
+func printDef(args []string) int {
+	if len(args) != 1 {
+		fmt.Fprintf(os.Stderr, "usage: loom can-def <name>\nbuilt-in: %v\n", encoder.BuiltinDefinitions())
+		return 2
+	}
+	data, err := encoder.BuiltinDefinitionText(args[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Print(data)
+	return 0
 }

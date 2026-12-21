@@ -14,10 +14,12 @@ import (
 	"time"
 
 	"github.com/loom-racing/loom/internal/bus"
+	"github.com/loom-racing/loom/internal/can"
 	"github.com/loom-racing/loom/internal/config"
 	"github.com/loom-racing/loom/internal/ipc"
 	"github.com/loom-racing/loom/internal/launcher"
 	"github.com/loom-racing/loom/internal/module"
+	"github.com/loom-racing/loom/internal/workbench"
 )
 
 // ModuleState is a snapshot of one module instance for the UI.
@@ -38,10 +40,12 @@ type Session struct {
 }
 
 type Daemon struct {
-	Cfg    *config.Config
-	Bus    *bus.Bus
-	Log    *slog.Logger
-	Socket string
+	Cfg       *config.Config
+	Bus       *bus.Bus
+	CAN       *can.Hub
+	Workbench *workbench.Workbench
+	Log       *slog.Logger
+	Socket    string
 
 	ready chan struct{}
 
@@ -51,7 +55,15 @@ type Daemon struct {
 }
 
 func New(cfg *config.Config, log *slog.Logger) *Daemon {
-	return &Daemon{Cfg: cfg, Bus: bus.New(), Log: log, Socket: ipc.SocketPath(), ready: make(chan struct{})}
+	hub := can.NewHub()
+	for _, p := range cfg.CAN {
+		hub.Add(can.NewPort(p.Name, p.Interface, log))
+	}
+	return &Daemon{
+		Cfg: cfg, Bus: bus.New(), CAN: hub, Log: log, Socket: ipc.SocketPath(),
+		Workbench: workbench.New(hub, log, workbench.DefaultCaptureDir()),
+		ready:     make(chan struct{}),
+	}
 }
 
 // Ready is closed once the daemon accepts sessions and UI connections.
@@ -92,13 +104,18 @@ func (d *Daemon) Run(ctx context.Context, handler func(*Daemon) http.Handler) er
 	if err != nil {
 		return fmt.Errorf("web UI: %w", err)
 	}
+	defer httpLn.Close()
 	srv := &http.Server{Handler: handler(d), ReadHeaderTimeout: 5 * time.Second}
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	var wg sync.WaitGroup
+	wg.Go(func() { d.CAN.Run(ctx) })
+	wg.Go(func() { d.Workbench.Run(ctx) })
 	if err := d.startModules(ctx, &wg); err != nil {
+		cancel()
+		wg.Wait()
 		return err
 	}
 
@@ -141,7 +158,7 @@ func (d *Daemon) startModules(ctx context.Context, wg *sync.WaitGroup) error {
 		if err != nil {
 			return fmt.Errorf("module %q: %w", mc.Name, err)
 		}
-		env := module.Env{Name: mc.Name, Bus: d.Bus, Log: d.Log.With("module", mc.Name)}
+		env := module.Env{Name: mc.Name, Bus: d.Bus, CAN: d.CAN, Log: d.Log.With("module", mc.Name)}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

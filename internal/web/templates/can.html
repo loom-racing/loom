@@ -1,0 +1,185 @@
+{{define "content"}}
+<script>window.loomPorts = {{.Ports}};</script>
+<script src="/static/js/workbench.js"></script>
+
+<div x-data="workbench(window.loomPorts || [])" class="space-y-6">
+  <!-- Header -->
+  <div class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="page-title">CAN workbench</h1>
+      <p class="text-sm text-zinc-500">Sniff, diff, send and sweep. Press <kbd class="kbd">M</kbd> to mark the moment something happens.</p>
+    </div>
+    <div class="flex items-center gap-3">
+      <template x-if="ports.length > 1">
+        <select x-model="port" @change="connect()" class="input w-auto">
+          <template x-for="p in ports" :key="p"><option :value="p" x-text="p"></option></template>
+        </select>
+      </template>
+      <div class="flex items-center gap-2 rounded-md border border-zinc-800 px-3 py-1.5 text-sm">
+        <span class="h-2 w-2 rounded-full" :class="portStatus.Up ? 'bg-emerald-400' : 'bg-red-500'"></span>
+        <span class="font-mono text-zinc-200" x-text="port + ' · ' + (portStatus.Interface || '?')"></span>
+        <span class="text-zinc-500" x-show="portStatus.Up" x-text="'rx ' + (portStatus.RX||0) + ' · tx ' + (portStatus.TX||0)"></span>
+        <span class="text-red-400" x-show="portStatus.TXErrors" x-text="portStatus.TXErrors + ' tx errors'"></span>
+      </div>
+      <button @click="stopAll()" class="btn bg-red-600 text-white hover:bg-red-500">Stop all senders</button>
+    </div>
+  </div>
+
+  <template x-if="!ports.length">
+    <div class="card text-zinc-400">No CAN ports configured. Add a <code class="code">[[can]]</code> section to your config.</div>
+  </template>
+  <p x-show="!portStatus.Up && portStatus.LastErr" class="text-sm text-red-300/80" x-text="'Interface unavailable: ' + portStatus.LastErr + ' (retrying)'"></p>
+  <p x-show="error" x-text="error" class="rounded-md border border-red-900 bg-red-950/60 px-3 py-2 text-sm text-red-200"></p>
+
+  <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
+    <!-- Sniffer -->
+    <section class="card p-0">
+      <div class="flex flex-wrap items-center gap-2 border-b border-zinc-800 p-3">
+        <input x-model="filter" placeholder="ID prefix" class="input w-32 font-mono">
+        <label class="flex items-center gap-1.5 text-sm text-zinc-400"><input type="checkbox" x-model="hideTx" class="accent-amber-400"> hide our TX</label>
+        <span class="flex-1"></span>
+        <span x-show="state.baseline" class="text-xs text-fuchsia-300">baseline set: differences highlighted</span>
+        <button @click="setBaseline()" class="btn" title="Remember current data; highlight what changes from now on">Set baseline</button>
+        <button x-show="state.baseline" @click="clearBaseline()" class="btn">Clear baseline</button>
+        <button @click="clearSniffer()" class="btn">Clear</button>
+        <span class="text-xs" :class="connected ? 'text-emerald-400' : 'text-red-400'" x-text="connected ? 'live' : 'offline'"></span>
+      </div>
+      <table class="w-full text-sm">
+        <thead class="text-left text-xs text-zinc-500">
+          <tr>
+            <th class="px-3 py-2 font-medium">ID</th>
+            <th class="px-1 py-2 font-medium"></th>
+            <th class="px-3 py-2 font-medium">Data</th>
+            <th class="px-3 py-2 text-right font-medium">Count</th>
+            <th class="px-3 py-2 text-right font-medium">Hz</th>
+            <th class="px-3 py-2 text-right font-medium">Age</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-800/70 font-mono">
+          <template x-for="r in rows" :key="r.id">
+            <tr @click="useRow(r)" class="cursor-pointer hover:bg-zinc-800/40" :class="r.age_ms > 2000 && 'opacity-40'" title="Click to load into the sender">
+              <td class="px-3 py-1 text-zinc-100">
+                <span x-text="r.id"></span>
+                <span x-show="r.new" class="ml-1 rounded bg-fuchsia-500/30 px-1 text-[10px] text-fuchsia-100">new</span>
+              </td>
+              <td class="px-1 py-1 text-[10px] uppercase" :class="r.dir === 'tx' ? 'text-sky-400' : 'text-zinc-600'" x-text="r.dir"></td>
+              <td class="px-3 py-1">
+                <span class="inline-flex gap-1">
+                  <template x-for="(b, i) in r.bytes" :key="i">
+                    <span class="rounded px-1 tabular-nums transition-colors duration-300" :class="byteClass(r, i)" x-text="b" :title="'byte ' + i + ': ' + bits(b)"></span>
+                  </template>
+                </span>
+              </td>
+              <td class="px-3 py-1 text-right tabular-nums text-zinc-400" x-text="r.count"></td>
+              <td class="px-3 py-1 text-right tabular-nums text-zinc-400" x-text="r.hz ? r.hz.toFixed(1) : ''"></td>
+              <td class="px-3 py-1 text-right tabular-nums text-zinc-500" x-text="r.age_ms < 1000 ? r.age_ms + 'ms' : (r.age_ms/1000).toFixed(1) + 's'"></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+      <p x-show="!rows.length" class="p-4 text-sm text-zinc-500">No frames yet.</p>
+    </section>
+
+    <!-- Side panel -->
+    <div class="space-y-6">
+      <section class="card space-y-3">
+        <h2 class="card-title">Send</h2>
+        <input x-model="frame" @keydown.enter="send()" placeholder="201#0FA0000000000000" class="input w-full font-mono">
+        <div class="flex flex-wrap items-center gap-2">
+          <button @click="send()" class="btn btn-primary">Send once</button>
+          <span class="text-sm text-zinc-500">or every</span>
+          <input x-model="periodMs" type="number" min="0.5" step="any" class="input w-20 text-right">
+          <span class="text-sm text-zinc-500">ms</span>
+          <button @click="periodic()" class="btn">Start periodic</button>
+        </div>
+        <p class="text-xs text-zinc-500">can-utils notation. IDs over 3 digits are extended; <span class="font-mono">123#R</span> sends a remote frame.</p>
+      </section>
+
+      <section class="card space-y-3">
+        <h2 class="card-title">Sweep</h2>
+        <div class="grid grid-cols-2 gap-2 text-sm">
+          <label class="space-y-1"><span class="text-zinc-500">ID from</span><input x-model="sweep.id_from" class="input w-full font-mono"></label>
+          <label class="space-y-1"><span class="text-zinc-500">ID to</span><input x-model="sweep.id_to" class="input w-full font-mono"></label>
+          <label class="col-span-2 space-y-1"><span class="text-zinc-500">Data template (one <span class="font-mono">XX</span> byte swept 00–FF)</span>
+            <input x-model="sweep.template" placeholder="00 XX 00 00 00 00 00 00" class="input w-full font-mono"></label>
+          <label class="space-y-1"><span class="text-zinc-500">Frames / s</span><input x-model="sweep.rate" type="number" min="1" max="2000" class="input w-full text-right"></label>
+          <label class="space-y-1"><span class="text-zinc-500">Repeat each</span><input x-model="sweep.repeat" type="number" min="1" class="input w-full text-right"></label>
+          <label class="col-span-2 flex items-center gap-1.5 text-zinc-400"><input type="checkbox" x-model="sweep.extended" class="accent-amber-400"> extended (29-bit) IDs</label>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-zinc-500" x-text="sweepTotal.toLocaleString() + ' frames, ~' + sweepDuration"></span>
+          <button @click="startSweep()" class="btn btn-primary">Start sweep</button>
+        </div>
+      </section>
+
+      <section class="card space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="card-title mb-0">Jobs</h2>
+          <button x-show="state.jobs.some(j => j.done)" @click="clearJobs()" class="text-xs text-zinc-500 hover:text-zinc-300">clear finished</button>
+        </div>
+        <template x-for="j in state.jobs" :key="j.id">
+          <div class="space-y-1 rounded-md border border-zinc-800 p-2 text-sm" :class="j.done && 'opacity-50'">
+            <div class="flex items-center justify-between gap-2">
+              <span class="truncate font-mono text-xs text-zinc-300" x-text="'#' + j.id + ' ' + j.desc"></span>
+              <button x-show="!j.done" @click="stop(j.id)" class="shrink-0 text-xs text-red-400 hover:text-red-300">stop</button>
+            </div>
+            <div x-show="j.kind === 'sweep'" class="h-1 overflow-hidden rounded bg-zinc-800">
+              <div class="h-full bg-amber-400" :style="'width:' + progress(j) + '%'"></div>
+            </div>
+            <div class="flex justify-between text-xs text-zinc-500">
+              <span x-text="j.sent.toLocaleString() + (j.total ? ' / ' + j.total.toLocaleString() : '') + ' sent'"></span>
+              <span class="font-mono text-zinc-400" x-text="j.current"></span>
+            </div>
+            <p x-show="j.errors" class="text-xs text-red-300/80" x-text="j.errors + ' errors: ' + j.last_err"></p>
+          </div>
+        </template>
+        <p x-show="!state.jobs.length" class="text-sm text-zinc-500">Nothing running.</p>
+      </section>
+
+      <section class="card space-y-3">
+        <h2 class="card-title">Marks</h2>
+        <div class="flex gap-2">
+          <input x-model="note" @keydown.enter="mark()" placeholder="what happened (optional)" class="input flex-1">
+          <button @click="mark()" class="btn bg-fuchsia-600 text-white hover:bg-fuchsia-500">Mark</button>
+        </div>
+        <p class="text-xs text-zinc-500">Saves the frames our jobs sent in the 2 s before the mark.</p>
+        <template x-for="m in state.marks" :key="m.time">
+          <div class="rounded-md border border-zinc-800 text-sm">
+            <button @click="openMark = openMark === m.time ? null : m.time" class="flex w-full justify-between px-2 py-1.5 text-left">
+              <span><span class="text-zinc-500" x-text="fmtTime(m.time)"></span> <span x-text="m.note || '(no note)'"></span></span>
+              <span class="text-xs text-zinc-500" x-text="(m.frames || []).length + ' frames'"></span>
+            </button>
+            <pre x-show="openMark === m.time" class="max-h-48 overflow-auto border-t border-zinc-800 px-2 py-1 font-mono text-xs text-zinc-400" x-text="(m.frames || []).join('\n') || 'no frames sent in the window'"></pre>
+          </div>
+        </template>
+        <button x-show="state.marks.length" @click="clearMarks()" class="text-xs text-zinc-500 hover:text-zinc-300">clear marks</button>
+      </section>
+
+      <section class="card space-y-3">
+        <h2 class="card-title">Record</h2>
+        <template x-if="!state.rec.recording">
+          <div class="flex gap-2">
+            <input x-model="recLabel" placeholder="label, e.g. seat-forward" class="input flex-1">
+            <button @click="startRec()" class="btn btn-primary">Record</button>
+          </div>
+        </template>
+        <template x-if="state.rec.recording">
+          <div class="flex items-center justify-between text-sm">
+            <span class="flex items-center gap-2"><span class="h-2 w-2 animate-pulse rounded-full bg-red-500"></span>
+              <span class="font-mono text-xs" x-text="state.rec.name"></span></span>
+            <span class="text-zinc-500" x-text="state.rec.frames + ' frames, ' + state.rec.seconds + ' s'"></span>
+            <button @click="stopRec()" class="btn">Stop</button>
+          </div>
+        </template>
+        <ul class="space-y-1 text-sm">
+          <template x-for="c in captures.slice(0, 10)" :key="c.name">
+            <li class="flex justify-between"><a :href="'/captures/' + encodeURIComponent(c.name)" class="font-mono text-xs text-amber-300 hover:underline" x-text="c.name"></a>
+              <span class="text-xs text-zinc-500" x-text="fmtSize(c.size)"></span></li>
+          </template>
+        </ul>
+        <p class="text-xs text-zinc-500">candump log format; replay with <span class="font-mono">canplayer -I file.log</span>.</p>
+      </section>
+    </div>
+  </div>
+</div>
+{{end}}

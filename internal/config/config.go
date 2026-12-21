@@ -19,11 +19,18 @@ var defaultTOML string
 func DefaultTOML() string { return defaultTOML }
 
 type Config struct {
-	Web     Web      `toml:"web"`
-	Modules []Module `toml:"module"`
+	Web     Web       `toml:"web"`
+	CAN     []CANPort `toml:"can"`
+	Modules []Module  `toml:"module"`
 
 	meta toml.MetaData
 	Path string `toml:"-"` // file it was loaded from, "" for built-in
+}
+
+// CANPort names a CAN interface that modules and the workbench share.
+type CANPort struct {
+	Name      string `toml:"name"`
+	Interface string `toml:"interface"` // can0, vcan0, or virtual:<name>
 }
 
 type Web struct {
@@ -87,6 +94,16 @@ func Parse(text, path string) (*Config, error) {
 	c.Path = path
 	if c.Web.Listen == "" {
 		c.Web.Listen = "127.0.0.1:8420"
+	}
+	ports := map[string]bool{}
+	for i, p := range c.CAN {
+		if p.Name == "" || p.Interface == "" {
+			return nil, fmt.Errorf("config %s: [[can]] #%d needs name and interface", displayPath(path), i+1)
+		}
+		if ports[p.Name] {
+			return nil, fmt.Errorf("config %s: duplicate CAN port %q", displayPath(path), p.Name)
+		}
+		ports[p.Name] = true
 	}
 	seen := map[string]bool{}
 	for i := range c.Modules {
