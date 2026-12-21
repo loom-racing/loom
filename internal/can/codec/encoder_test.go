@@ -47,16 +47,16 @@ func TestRX8Definition(t *testing.T) {
 		t.Errorf("clamped 0x201 = %s, want %s", got, want)
 	}
 
-	// 0x420 with no signals: defaults give normal temp, oil OK, no lights.
+	// 0x420 with no signals: defaults give normal temp, oil at L (engine off), no lights.
 	f = frameByID(t, d, 0x420).Encode(values(nil))
-	if got, want := f.String(), "420#91000000010000"; got != want {
+	if got, want := f.String(), "420#85000000000000"; got != want {
 		t.Errorf("idle 0x420 = %s, want %s", got, want)
 	}
-	// Overheating: 125 °C -> raw 180 = 0xB4 and bit 6.2 set.
+	// Overheating: 125 °C -> raw 175 = 0xAF (hot zone) and bit 6.2 set.
 	f = frameByID(t, d, 0x420).Encode(values(map[string]float64{
-		"car.water_temp": 125, "car.oil_pressure": 3, "car.light.battery": 1,
+		"car.water_temp": 125, "car.rpm": 3000, "car.light.battery": 1,
 	}))
-	if got, want := f.String(), "420#B4000000010044"; got != want {
+	if got, want := f.String(), "420#AF000000010044"; got != want {
 		t.Errorf("hot 0x420 = %s, want %s", got, want)
 	}
 

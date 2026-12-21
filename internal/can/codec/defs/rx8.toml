@@ -32,7 +32,7 @@ comment = "PCM: engine speed and vehicle speed"
   byte = 4
   bits = 16
   # (km/h + 100) * 100 = m/s * 360 + 10000. The README's formula; the code
-  # references an undefined VEHICLE_SPEED_BASE. CALIBRATE if the speedo is off.
+  # references an undefined VEHICLE_SPEED_BASE. Verified on a real cluster.
   scale = 360
   offset = 10000
   min = 0
@@ -48,18 +48,24 @@ comment = "PCM: coolant temperature and engine warning lights"
   signal = "car.water_temp"  # °C
   byte = 0
   bits = 8
-  # CALIBRATE. Reference code treats this as 0..1 * 255 yet defaults to 150;
-  # other RX8 projects use ~145 for a normal-temperature needle. Guess:
-  # raw = °C + 55 (90 °C -> 145).
-  offset = 55
+  # Measured on a real cluster: the needle leaves the bottom at raw 85, sits
+  # flat in the middle for 115..150, enters the hot zone at 175 and pegs at
+  # 200. raw = °C * 1.2 + 25 puts 75..104 °C in the middle and 125 °C at hot;
+  # max keeps the needle from going past the top of the gauge.
+  scale = 1.2
+  offset = 25
+  min = 50              # raw 85
+  max = 146             # raw 200
   default = 90
 
   [[frame.field]]
-  signal = "car.oil_pressure"  # bar
+  # The needle is a single bit: 0 = L, 1 = middle. Games don't report oil
+  # pressure (BeamNG's OutGauge sends 0), so show "OK" while the engine runs.
+  signal = "car.rpm"
   byte = 4
   bit = 0
-  threshold = 0.2              # 1 = oil pressure OK (needle in normal range)
-  default = 1
+  threshold = 400
+  default = 0
   comment = "oil pressure gauge"
 
   [[frame.field]]
