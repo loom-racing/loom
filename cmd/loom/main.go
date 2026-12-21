@@ -1,0 +1,112 @@
+// Command loom is a modular sim-rig telemetry and I/O hub.
+//
+//	loom daemon [-config path]            run the hub (systemd user service)
+//	loom run [-config path] -- %command%  Steam launch-option wrapper
+//	loom default-config                   print the built-in config
+//	loom modules                          list available module types
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"loom/internal/config"
+	"loom/internal/daemon"
+	"loom/internal/ipc"
+	"loom/internal/launcher"
+	"loom/internal/module"
+	"loom/internal/web"
+
+	// Built-in modules register themselves.
+	_ "loom/internal/games/beamng"
+)
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})).With("app", "loom")
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	switch cmd {
+	case "daemon":
+		os.Exit(runDaemon(args, log))
+	case "run":
+		os.Exit(runGame(args, log))
+	case "default-config":
+		fmt.Print(config.DefaultTOML())
+	case "modules":
+		for _, t := range module.Types() {
+			fmt.Printf("%-24s %s\n", t.Name, t.Description)
+		}
+	case "-h", "--help", "help":
+		usage()
+	default:
+		fmt.Fprintf(os.Stderr, "loom: unknown command %q\n", cmd)
+		usage()
+		os.Exit(2)
+	}
+}
+
+func usage() {
+	os.Stderr.WriteString(`usage:
+  loom daemon [-config path]            run the hub
+  loom run [-config path] -- %command%  Steam launch-option wrapper
+  loom default-config                   print the built-in config
+  loom modules                          list available module types
+`)
+}
+
+func runDaemon(args []string, log *slog.Logger) int {
+	fs := flag.NewFlagSet("daemon", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "config file (default $XDG_CONFIG_HOME/loom/config.toml)")
+	fs.Parse(args)
+
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		log.Error("config", "err", err)
+		return 1
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := daemon.New(cfg, log).Run(ctx, web.Handler); err != nil {
+		log.Error("daemon", "err", err)
+		return 1
+	}
+	return 0
+}
+
+func runGame(args []string, log *slog.Logger) int {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "config file for the embedded daemon")
+	fs.Parse(args) // stops at "--"; everything after is the game command
+
+	socket := ipc.SocketPath()
+	return launcher.Run(fs.Args(), launcher.Options{
+		Socket: socket,
+		Log:    log,
+		StartDaemon: func(ctx context.Context) (func(), error) {
+			cfg, err := config.Load(*cfgPath)
+			if err != nil {
+				return nil, err
+			}
+			d := daemon.New(cfg, log)
+			d.Socket = socket
+			ctx, cancel := context.WithCancel(ctx)
+			errc := make(chan error, 1)
+			go func() { errc <- d.Run(ctx, web.Handler) }()
+			select {
+			case <-d.Ready():
+				return func() { cancel(); <-errc }, nil
+			case err := <-errc:
+				cancel()
+				return nil, err
+			}
+		},
+	})
+}

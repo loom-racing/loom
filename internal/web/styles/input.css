@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@source "../templates";
+
+@layer components {
+  .nav-link { @apply block rounded-md px-3 py-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100; }
+  .nav-active { @apply bg-zinc-800 text-zinc-50; }
+  .page-title { @apply mb-1 text-2xl font-semibold tracking-tight text-zinc-50; }
+  .card { @apply rounded-lg border border-zinc-800 bg-zinc-900/50 p-5; }
+  .card-title { @apply mb-3 text-xs font-semibold uppercase tracking-wider text-zinc-500; }
+  .badge { @apply mr-1 text-xs font-medium; }
+  .code { @apply rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-sm text-amber-300; }
+}

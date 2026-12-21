@@ -1,0 +1,58 @@
+{{define "content"}}
+<h1 class="page-title">Signals</h1>
+<p class="mb-6 text-sm text-zinc-500">Live values on the signal bus, refreshed up to 30 times a second.</p>
+
+<form method="get" action="/signals" class="mb-6 flex gap-2">
+  <input name="filter" value="{{.Filter}}" placeholder="filter, e.g. car.* or rpm"
+         class="w-80 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm placeholder:text-zinc-600 focus:border-amber-400 focus:outline-none">
+  <button class="rounded-md bg-zinc-800 px-3 py-1.5 text-sm hover:bg-zinc-700">Apply</button>
+  <span id="conn" class="ml-2 self-center text-xs text-zinc-500">connecting…</span>
+</form>
+
+<div class="card p-0">
+  <table class="w-full text-sm">
+    <thead class="text-left text-zinc-500">
+      <tr><th class="px-4 py-2 font-medium">Signal</th><th class="px-4 py-2 text-right font-medium">Value</th></tr>
+    </thead>
+    <tbody id="signals" class="divide-y divide-zinc-800 font-mono">
+    {{range .Signals}}
+      <tr data-name="{{.Name}}"><td class="px-4 py-1.5 text-zinc-300">{{.Name}}</td><td class="px-4 py-1.5 text-right tabular-nums text-zinc-50">{{fmtValue .Value}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p id="empty" class="px-4 py-3 text-sm text-zinc-500 {{if .Signals}}hidden{{end}}">No signals yet. Start a game or check the module status on the dashboard.</p>
+</div>
+
+<script>
+(() => {
+  const body = document.getElementById("signals");
+  const conn = document.getElementById("conn");
+  const rows = new Map([...body.rows].map(r => [r.dataset.name, r.cells[1]]));
+  const es = new EventSource("/events?filter=" + encodeURIComponent({{.Filter}}));
+  es.onopen = () => { conn.textContent = "live"; conn.className = "ml-2 self-center text-xs text-emerald-400"; };
+  es.onerror = () => { conn.textContent = "disconnected, retrying…"; conn.className = "ml-2 self-center text-xs text-red-400"; };
+  es.onmessage = (ev) => {
+    const vals = JSON.parse(ev.data);
+    let added = false;
+    for (const [name, value] of Object.entries(vals)) {
+      let cell = rows.get(name);
+      if (!cell) {
+        const tr = document.createElement("tr");
+        tr.dataset.name = name;
+        tr.innerHTML = '<td class="px-4 py-1.5 text-zinc-300"></td><td class="px-4 py-1.5 text-right tabular-nums text-zinc-50"></td>';
+        tr.cells[0].textContent = name;
+        body.appendChild(tr);
+        cell = tr.cells[1];
+        rows.set(name, cell);
+        added = true;
+      }
+      cell.textContent = value;
+    }
+    if (added) {
+      [...body.rows].sort((a, b) => a.dataset.name.localeCompare(b.dataset.name)).forEach(r => body.appendChild(r));
+      document.getElementById("empty").classList.add("hidden");
+    }
+  };
+})();
+</script>
+{{end}}

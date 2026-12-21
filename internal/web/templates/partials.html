@@ -1,0 +1,43 @@
+{{define "status"}}
+<div id="status" hx-get="/partials/status" hx-trigger="every 2s" hx-swap="outerHTML" class="space-y-8">
+  <section class="card">
+    <h2 class="card-title">Game session</h2>
+    {{with .Session}}
+      <div class="flex items-center gap-3">
+        <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+        <span class="text-lg text-zinc-50">{{.Game.Name}}</span>
+        <span class="text-sm text-zinc-500">running for {{since .Started}}</span>
+      </div>
+    {{else}}
+      <p class="text-zinc-400">No game running. Launch one through Steam with
+        <code class="code">loom run -- %command%</code> in its launch options.</p>
+    {{end}}
+  </section>
+
+  <section class="card">
+    <h2 class="card-title">Modules</h2>
+    <table class="w-full text-sm">
+      <thead class="text-left text-zinc-500">
+        <tr><th class="py-1 font-medium">Name</th><th class="font-medium">Type</th><th class="font-medium">State</th><th class="font-medium">Last error</th></tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-800">
+      {{range .Modules}}
+        <tr>
+          <td class="py-2 text-zinc-100">{{.Name}}</td>
+          <td class="font-mono text-zinc-400">{{.Type}}</td>
+          <td>
+            {{if not .Enabled}}<span class="badge text-zinc-500">disabled</span>
+            {{else if .Running}}<span class="badge text-emerald-400">running</span>
+            {{else}}<span class="badge text-red-400">stopped</span>{{end}}
+            {{if .Restarts}}<span class="text-xs text-zinc-500">{{.Restarts}} restarts</span>{{end}}
+          </td>
+          <td class="text-red-300/80">{{.LastErr}}</td>
+        </tr>
+      {{else}}
+        <tr><td colspan="4" class="py-2 text-zinc-500">No modules configured.</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </section>
+</div>
+{{end}}

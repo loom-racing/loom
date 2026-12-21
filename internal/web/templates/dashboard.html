@@ -1,0 +1,5 @@
+{{define "content"}}
+<h1 class="page-title">Dashboard</h1>
+<p class="mb-8 text-sm text-zinc-500">Config: <span class="font-mono">{{or .Config "built-in defaults"}}</span></p>
+{{template "status" .}}
+{{end}}

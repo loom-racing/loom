@@ -1,0 +1,13 @@
+# loom configuration. Copy to ~/.config/loom/config.toml to customise.
+
+[web]
+# The UI has no authentication: keep it on localhost.
+listen = "127.0.0.1:8420"
+
+# BeamNG.drive: enable OutGauge in Options > Other > Protocols,
+# IP 127.0.0.1, port 4444.
+[[module]]
+type = "beamng.outgauge"
+name = "beamng"
+[module.options]
+listen = "127.0.0.1:4444"
