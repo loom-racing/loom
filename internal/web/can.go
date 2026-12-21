@@ -13,11 +13,11 @@ import (
 
 // canRoutes registers the CAN workbench page and its JSON API.
 func (s *Server) canRoutes(mux *http.ServeMux) {
-	wb := s.d.Workbench
+	wb := func() *workbench.Workbench { w, _ := s.d.Workbench(); return w }
 
 	mux.HandleFunc("GET /can", func(w http.ResponseWriter, r *http.Request) {
 		var ports []string
-		for _, p := range s.d.CAN.Ports() {
+		for _, p := range s.d.CAN().Ports() {
 			ports = append(ports, p.Name())
 		}
 		s.render(w, "can", map[string]any{"Page": "can", "Ports": ports})
@@ -32,7 +32,7 @@ func (s *Server) canRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, wb.SendOnce(req.Port, f)
+		return nil, wb().SendOnce(req.Port, f)
 	}))
 
 	mux.HandleFunc("POST /api/can/periodic", jsonHandler(func(r *http.Request, req struct {
@@ -43,7 +43,7 @@ func (s *Server) canRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		id, err := wb.StartPeriodic(req.Port, f, time.Duration(req.PeriodMs*float64(time.Millisecond)))
+		id, err := wb().StartPeriodic(req.Port, f, time.Duration(req.PeriodMs*float64(time.Millisecond)))
 		return map[string]int{"job": id}, err
 	}))
 
@@ -64,7 +64,7 @@ func (s *Server) canRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		id, err := wb.StartSweep(req.Port, workbench.SweepSpec{
+		id, err := wb().StartSweep(req.Port, workbench.SweepSpec{
 			IDFrom: from, IDTo: to, Extended: req.Extended,
 			Template: req.Template, Rate: req.Rate, Repeat: req.Repeat,
 		})
@@ -76,20 +76,20 @@ func (s *Server) canRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, wb.Stop(id)
+		return nil, wb().Stop(id)
 	}))
 	mux.HandleFunc("POST /api/can/stop-all", jsonHandler(func(r *http.Request, _ struct{}) (any, error) {
-		wb.StopAll()
+		wb().StopAll()
 		return nil, nil
 	}))
 	mux.HandleFunc("POST /api/can/jobs/clear", jsonHandler(func(r *http.Request, _ struct{}) (any, error) {
-		wb.RemoveFinished()
+		wb().RemoveFinished()
 		return nil, nil
 	}))
 
 	sniffer := func(action func(*workbench.Sniffer)) http.HandlerFunc {
 		return jsonHandler(func(r *http.Request, req struct{ Port string }) (any, error) {
-			sn, err := wb.Sniffer(req.Port)
+			sn, err := wb().Sniffer(req.Port)
 			if err != nil {
 				return nil, err
 			}
@@ -102,26 +102,26 @@ func (s *Server) canRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/can/clear", sniffer((*workbench.Sniffer).Clear))
 
 	mux.HandleFunc("POST /api/can/mark", jsonHandler(func(r *http.Request, req struct{ Note string }) (any, error) {
-		return wb.AddMark(req.Note), nil
+		return wb().AddMark(req.Note), nil
 	}))
 	mux.HandleFunc("POST /api/can/marks/clear", jsonHandler(func(r *http.Request, _ struct{}) (any, error) {
-		wb.ClearMarks()
+		wb().ClearMarks()
 		return nil, nil
 	}))
 
-	rec := wb.Recorder()
+	rec := func() *workbench.Recorder { return wb().Recorder() }
 	mux.HandleFunc("POST /api/can/record/start", jsonHandler(func(r *http.Request, req struct{ Port, Label string }) (any, error) {
-		name, err := rec.Start(req.Port, req.Label)
+		name, err := rec().Start(req.Port, req.Label)
 		return map[string]string{"name": name}, err
 	}))
 	mux.HandleFunc("POST /api/can/record/stop", jsonHandler(func(r *http.Request, _ struct{}) (any, error) {
-		return nil, rec.Stop()
+		return nil, rec().Stop()
 	}))
 	mux.HandleFunc("GET /api/can/captures", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, rec.List())
+		writeJSON(w, http.StatusOK, rec().List())
 	})
 	mux.HandleFunc("GET /captures/{name}", func(w http.ResponseWriter, r *http.Request) {
-		path, err := rec.Path(r.PathValue("name"))
+		path, err := rec().Path(r.PathValue("name"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -139,7 +139,9 @@ func (s *Server) canEvents(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	wb := s.d.Workbench
+	// The stream is bound to one workbench; when a config reload replaces
+	// it the stream ends and EventSource reconnects to the new one.
+	wb, replaced := s.d.Workbench()
 	sn, err := wb.Sniffer(r.URL.Query().Get("port"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -152,7 +154,7 @@ func (s *Server) canEvents(w http.ResponseWriter, r *http.Request) {
 	defer tick.Stop()
 	for {
 		var ports []can.Status
-		for _, p := range s.d.CAN.Ports() {
+		for _, p := range s.d.CAN().Ports() {
 			ports = append(ports, p.Status())
 		}
 		rows, baseline := sn.View(time.Now())
@@ -166,6 +168,8 @@ func (s *Server) canEvents(w http.ResponseWriter, r *http.Request) {
 		fl.Flush()
 		select {
 		case <-r.Context().Done():
+			return
+		case <-replaced:
 			return
 		case <-tick.C:
 		}

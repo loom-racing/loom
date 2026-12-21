@@ -1,0 +1,75 @@
+{{define "content"}}
+<script>
+function configEditor(initial) {
+  return {
+    text: initial, saved: initial, result: null, busy: false,
+    get dirty() { return this.text !== this.saved; },
+    async call(url) {
+      this.busy = true;
+      try {
+        const res = await fetch(url, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: this.text }),
+        });
+        const data = await res.json();
+        this.result = { ok: res.ok, ...data };
+        return res.ok;
+      } catch (e) {
+        this.result = { ok: false, error: String(e) };
+        return false;
+      } finally { this.busy = false; }
+    },
+    validate() { this.call("/api/config/validate"); },
+    async apply() {
+      if (await this.call("/api/config")) { this.saved = this.text; this.result.applied = true; }
+    },
+    tab(e) {
+      const el = e.target, s = el.selectionStart;
+      el.setRangeText("  ", s, el.selectionEnd, "end");
+      this.text = el.value;
+    },
+  };
+}
+</script>
+<script>window.loomConfig = {{.Text}};</script>
+<div x-data="configEditor(window.loomConfig)" @keydown.ctrl.s.prevent="apply()" class="space-y-6">
+  <div>
+    <h1 class="page-title">Config</h1>
+    <p class="text-sm text-zinc-500">
+      <span class="font-mono">{{.Path}}</span>
+      {{if .Builtin}}<span class="text-amber-300">(not created yet: showing the built-in defaults; saving creates the file)</span>{{end}}
+      {{if .Managed}}<span class="text-sky-400">(managed by Nix: edit services.loom.settings in your Home Manager config)</span>{{end}}
+    </p>
+    <p class="mt-1 text-sm text-zinc-500">Saving validates every module, keeps the previous file as <span class="font-mono">.bak</span>
+      and restarts CAN ports and modules in place. The game session, routes and calibrations are unaffected.</p>
+  </div>
+
+  <section class="card p-0">
+    <textarea {{if .Managed}}readonly {{end}}x-model="text" @keydown.tab.prevent="tab($event)" spellcheck="false"
+              class="block h-[60vh] w-full resize-y rounded-t-lg bg-transparent p-4 font-mono text-sm leading-relaxed text-zinc-200 focus:outline-none"></textarea>
+    <div class="flex items-center gap-3 border-t border-zinc-800 p-3">
+      <template x-if="result && !result.ok">
+        <pre class="flex-1 whitespace-pre-wrap text-sm text-red-400" x-text="result.error"></pre>
+      </template>
+      <template x-if="result && result.ok">
+        <div class="flex-1 text-sm">
+          <span class="text-emerald-400" x-text="result.applied ? 'saved and reloaded' : 'valid'"></span>
+          <template x-for="w in result.warnings || []"><span class="ml-3 text-amber-300" x-text="w"></span></template>
+        </div>
+      </template>
+      <span x-show="!result" class="flex-1"></span>
+      <span x-show="dirty" class="text-sm text-amber-300">unsaved changes</span>
+      <button @click="text = saved; result = null" class="btn" :disabled="!dirty" :class="!dirty && 'opacity-40'">Revert</button>
+      <button @click="validate()" class="btn" :disabled="busy">Validate</button>
+      <button @click="apply()" class="btn btn-primary" :disabled="busy{{if .Managed}} || true{{end}}"{{if .Managed}} title="managed by Nix"{{end}}>Save &amp; reload <span class="kbd ml-1">Ctrl S</span></button>
+    </div>
+  </section>
+
+  <section class="card text-sm text-zinc-400">
+    <h2 class="card-title">Module types</h2>
+    <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
+      {{range .Types}}<dt class="font-mono text-zinc-200">{{.Name}}</dt><dd>{{.Description}}</dd>{{end}}
+    </dl>
+  </section>
+</div>
+{{end}}

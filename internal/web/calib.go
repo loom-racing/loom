@@ -10,14 +10,14 @@ import (
 // calibratedAxes lists the axes of every input.calibrate module in config.
 func (s *Server) calibratedAxes() []string {
 	var axes []string
-	for _, m := range s.d.Cfg.Modules {
+	for _, m := range s.d.Config().Modules {
 		if m.Type != "input.calibrate" || !m.IsEnabled() {
 			continue
 		}
 		var opts struct {
 			Axes []string `toml:"axes"`
 		}
-		if s.d.Cfg.DecodeOptions(m, &opts) == nil {
+		if s.d.Config().DecodeOptions(m, &opts) == nil {
 			for _, a := range opts.Axes {
 				if !slices.Contains(axes, a) {
 					axes = append(axes, a)

@@ -42,7 +42,7 @@ var funcs = template.FuncMap{
 // Handler builds the UI for a daemon.
 func Handler(d *daemon.Daemon) http.Handler {
 	s := &Server{d: d, pages: map[string]*template.Template{}}
-	for _, page := range []string{"dashboard", "signals", "can", "calibration", "routing"} {
+	for _, page := range []string{"dashboard", "signals", "can", "calibration", "routing", "config"} {
 		s.pages[page] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS,
 			"templates/layout.html", "templates/partials.html", "templates/"+page+".html"))
 	}
@@ -71,12 +71,13 @@ func Handler(d *daemon.Daemon) http.Handler {
 	s.canRoutes(mux)
 	s.calibRoutes(mux)
 	s.routeRoutes(mux)
+	s.configRoutes(mux)
 	return localOnly(http.NewCrossOriginProtection().Handler(mux))
 }
 
 func (s *Server) dashboardData() map[string]any {
 	return map[string]any{
-		"Page": "dashboard", "Session": s.d.Session(), "Modules": s.d.Modules(), "Config": s.d.Cfg.Path,
+		"Page": "dashboard", "Session": s.d.Session(), "Modules": s.d.Modules(), "Config": s.d.Config().Path,
 	}
 }
 
