@@ -145,6 +145,19 @@ with 2 on the large one.
 | 1L | CAN-L |
 | 2K | ground: turns the airbag light off (it is hardwired, not on CAN) |
 
+Pin layout, as drawn in Mazda's wiring diagram (checked against a real connector), with
+the latch on top:
+
+```
+Small connector (1)              Large connector (2)
+
+     ┌─── latch ────┐                    ┌─────── latch ────────┐
+┌────┴──────────────┴─────┐ ┌────────────┴──────────────────────┴────────────┐
+│ 1K  1I  1G  1E  1C  1A  │ │ 2W  2U  2S  2Q  2O  2M  2K  2I  2G  2E  2C  2A │
+│ 1L  1J  1H  1F  1D  1B  │ │ 2X  2V  2T  2R  2P  2N  2L  2J  2H  2F  2D  2B │
+└─────────────────────────┘ └────────────────────────────────────────────────┘
+```
+
 The bus runs at 500 kbit/s and needs a 120 Ω terminator at each end (about 60 Ω between
 CAN-H and CAN-L with the power off).
 
