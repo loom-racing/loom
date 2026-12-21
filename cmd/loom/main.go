@@ -3,7 +3,7 @@
 //	loom daemon [-config path]            run the hub (systemd user service)
 //	loom run [-config path] -- %command%  Steam launch-option wrapper
 //	loom default-config                   print the built-in config
-//	loom modules                          list available module types
+//	loom modules [-config path]           list module types, including plugins
 //	loom can-def <name>                   print a built-in CAN frame definition
 package main
 
@@ -22,6 +22,7 @@ import (
 	"github.com/loom-racing/loom/internal/ipc"
 	"github.com/loom-racing/loom/internal/launcher"
 	"github.com/loom-racing/loom/internal/module"
+	"github.com/loom-racing/loom/internal/plugin"
 	"github.com/loom-racing/loom/internal/web"
 
 	// Built-in modules register themselves.
@@ -47,9 +48,7 @@ func main() {
 	case "can-def":
 		os.Exit(printDef(args))
 	case "modules":
-		for _, t := range module.Types() {
-			fmt.Printf("%-24s %s\n", t.Name, t.Description)
-		}
+		os.Exit(listModules(args, log))
 	case "-h", "--help", "help":
 		usage()
 	default:
@@ -64,7 +63,7 @@ func usage() {
   loom daemon [-config path]            run the hub
   loom run [-config path] -- %command%  Steam launch-option wrapper
   loom default-config                   print the built-in config
-  loom modules                          list available module types
+  loom modules [-config path]           list module types, including plugins
   loom can-def <name>                   print a built-in CAN frame definition
 `)
 }
@@ -124,6 +123,36 @@ func runGame(args []string, log *slog.Logger) int {
 			}
 		},
 	})
+}
+
+func listModules(args []string, log *slog.Logger) int {
+	fs := flag.NewFlagSet("modules", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "config file (for [[plugin]] entries)")
+	fs.Parse(args)
+	for _, t := range module.Types() {
+		fmt.Printf("%-24s %s\n", t.Name, t.Description)
+	}
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		log.Error("config", "err", err)
+		return 1
+	}
+	var explicit []string
+	for _, p := range cfg.Plugins {
+		explicit = append(explicit, p.Path)
+	}
+	quiet := slog.New(slog.DiscardHandler)
+	for _, in := range plugin.NewCatalog(quiet).Load(plugin.Find(plugin.Dirs(), explicit)) {
+		if in.Err != "" {
+			fmt.Printf("\nplugin %s: %s\n", in.Path, in.Err)
+			continue
+		}
+		fmt.Printf("\nplugin %s %s (%s)\n", in.Name, in.Version, in.Path)
+		for _, t := range in.Types {
+			fmt.Printf("%-24s %s\n", t.Name, t.Description)
+		}
+	}
+	return 0
 }
 
 func printDef(args []string) int {

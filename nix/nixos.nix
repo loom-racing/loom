@@ -14,6 +14,7 @@ self:
 let
   cfg = config.services.loom;
   ip = "${pkgs.iproute2}/bin/ip";
+  pluginPath = pkgs.symlinkJoin { name = "loom-plugins"; paths = cfg.plugins; };
 in
 {
   options.services.loom = {
@@ -30,6 +31,16 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = "Users allowed to create virtual joysticks (added to the uinput group).";
+    };
+
+    plugins = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      example = lib.literalExpression "[ loom.packages.\${system}.example-plugin ]";
+      description = ''
+        Plugin packages; their bin/ executables are found through
+        LOOM_PLUGIN_PATH (set for login sessions and the user service).
+      '';
     };
 
     userService = lib.mkOption {
@@ -90,6 +101,10 @@ in
       preStop = "${ip} link delete vcan0 || true";
     };
 
+    environment.sessionVariables = lib.mkIf (cfg.plugins != [ ]) {
+      LOOM_PLUGIN_PATH = "${pluginPath}/bin";
+    };
+
     hardware.uinput.enable = true;
     users.users = lib.genAttrs cfg.users (_: { extraGroups = [ "uinput" ]; });
 
@@ -101,6 +116,9 @@ in
         ExecStart = "${cfg.package}/bin/loom daemon";
         Restart = "on-failure";
         RestartSec = 2;
+      };
+      environment = lib.mkIf (cfg.plugins != [ ]) {
+        LOOM_PLUGIN_PATH = "${pluginPath}/bin";
       };
     };
   };

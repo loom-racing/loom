@@ -71,5 +71,23 @@ function configEditor(initial) {
       {{range .Types}}<dt class="font-mono text-zinc-200">{{.Name}}</dt><dd>{{.Description}}</dd>{{end}}
     </dl>
   </section>
+
+  <section class="card text-sm text-zinc-400">
+    <h2 class="card-title">Plugins</h2>
+    {{range .Plugins}}
+      <div class="border-t border-zinc-800 py-2 first-of-type:border-0">
+        {{if .Err}}
+          <p><span class="font-mono text-zinc-200">{{.Path}}</span> <span class="text-red-400">{{.Err}}</span></p>
+        {{else}}
+          <p class="mb-1"><span class="text-zinc-100">{{.Name}}</span> <span class="text-zinc-500">{{.Version}} &middot; <span class="font-mono">{{.Path}}</span></span></p>
+          <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
+            {{range .Types}}<dt class="font-mono text-zinc-200">{{.Name}}</dt><dd>{{.Description}}</dd>{{end}}
+          </dl>
+        {{end}}
+      </div>
+    {{else}}
+      <p>No plugins. Put plugin executables in <span class="font-mono">{{.PluginDir}}</span> or add <span class="code">[[plugin]] path = "..."</span> above.</p>
+    {{end}}
+  </section>
 </div>
 {{end}}

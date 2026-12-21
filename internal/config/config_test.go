@@ -73,3 +73,20 @@ func TestDefaultModulesDecode(t *testing.T) {
 		t.Fatalf("joystick options %+v", j)
 	}
 }
+
+func TestPluginPaths(t *testing.T) {
+	t.Setenv("HOME", "/home/someone")
+	c, err := Parse("[[plugin]]\npath = \"bin/loom-a\"\n[[plugin]]\npath = \"~/loom-b\"\n[[plugin]]\npath = \"/opt/loom-c\"\n", "/etc/loom/config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/etc/loom/bin/loom-a", "/home/someone/loom-b", "/opt/loom-c"}
+	for i, p := range c.Plugins {
+		if p.Path != want[i] {
+			t.Errorf("plugin %d: %s, want %s", i, p.Path, want[i])
+		}
+	}
+	if _, err := Parse("[[plugin]]\n", ""); err == nil {
+		t.Error("plugin without path accepted")
+	}
+}

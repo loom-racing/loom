@@ -12,6 +12,7 @@ Status:
   still needs checking with real controllers.
 - Milestone 4 (routing, per-game profiles, config editing with live reload, Nix
   modules) is done.
+- Milestone 5 (plugin SDK) is done.
 
 ## Using it
 
@@ -73,6 +74,47 @@ Routes live in profiles (`~/.config/loom/profiles/*.toml`, edited on the Routing
 The `base` profile always applies. A game profile (`beamng`, `ac`) is added while that
 game's session runs and overrides base routes with the same `to`. Edits apply
 immediately.
+
+## Plugins
+
+Device-specific code can live in its own repository as a plugin: a separate program
+built with the public `github.com/loom-racing/loom/sdk` package. A plugin adds module
+types that you use in `[[module]]` sections like built-in ones. Each module instance
+runs in its own plugin process (hashicorp/go-plugin over gRPC). A crashing plugin only
+takes down its module, which restarts with backoff.
+
+```go
+func main() {
+	sdk.Serve(sdk.Plugin{Name: "audi-seat", Version: "0.1.0", Modules: []sdk.ModuleType{{
+		Name: "audi.seat", Description: "Audi comfort seat over CAN",
+		New: func(decode sdk.DecodeFunc) (sdk.Module, error) {
+			opts := options{Port: "rig"} // defaults
+			if err := decode(&opts); err != nil { // [module.options]; unknown keys are errors
+				return nil, err
+			}
+			return &seat{opts}, nil
+		},
+	}}})
+}
+
+func (s *seat) Run(ctx context.Context, h sdk.Host) error {
+	sub, _ := h.Subscribe("car.speed")                       // bus signals in
+	frames, _ := h.CAN(s.opts.Port).Subscribe(sdk.FrameOptions{
+		Filters: []sdk.Filter{sdk.ExactID(0x5C1)}})          // CAN frames in
+	// ... h.Set("seat.position", v), h.CAN(port).Send(frame), h.Log().Info(...)
+}
+```
+
+- `examples/plugin` is a complete, tested plugin (shift light from rpm, over CAN too).
+  Copy it to start a new repository.
+- `sdk/sdktest` is an in-memory host for unit tests: inject signals and frames, then
+  check what the module published and sent.
+- Install: put the executable in `~/.local/share/loom/plugins`, or add
+  `[[plugin]] path = "..."` to the config. With Nix, use
+  `services.loom.plugins = [ pkg ];` in either module. `loom modules` and the Config page
+  list plugins and their types. Option errors are reported when the config is saved.
+- Other languages: the protocol is `sdk/pluginpb/plugin.proto` with a go-plugin
+  handshake (`LOOM_PLUGIN` cookie, protocol version 1).
 
 ## CAN
 
@@ -139,6 +181,9 @@ send frames to your car parts.
   `input.calibrate` module.
 - `internal/uinput`: virtual input devices via `/dev/uinput` and the
   `uinput.joystick` module.
+- `sdk`, `sdk/sdktest`, `sdk/pluginpb`: the public plugin API, test host and wire
+  protocol. `internal/plugin` discovers plugins and proxies their modules to the bus
+  and CAN ports.
 - `internal/route`: route expressions (expr-lang), profiles and the router that
   evaluates them.
 - `internal/daemon`: supervises modules (restarts them with backoff, recovers from

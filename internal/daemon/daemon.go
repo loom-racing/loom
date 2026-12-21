@@ -23,6 +23,7 @@ import (
 	"github.com/loom-racing/loom/internal/config"
 	"github.com/loom-racing/loom/internal/ipc"
 	"github.com/loom-racing/loom/internal/launcher"
+	"github.com/loom-racing/loom/internal/plugin"
 	"github.com/loom-racing/loom/internal/route"
 	"github.com/loom-racing/loom/internal/workbench"
 )
@@ -53,6 +54,10 @@ type Daemon struct {
 	Router   *route.Router
 	Log      *slog.Logger
 	Socket   string
+	// PluginDirs are searched for plugin executables (see plugin.Dirs).
+	PluginDirs []string
+
+	catalog *plugin.Catalog
 
 	ready    chan struct{}
 	runCtx   context.Context
@@ -65,9 +70,6 @@ type Daemon struct {
 }
 
 func New(cfg *config.Config, log *slog.Logger) (*Daemon, error) {
-	if _, err := buildModules(cfg); err != nil {
-		return nil, err
-	}
 	// Calibrations and route profiles live next to the config file they
 	// belong to (UI-managed files, separate from the hand-written config).
 	dir := filepath.Dir(calib.DefaultPath())
@@ -85,7 +87,8 @@ func New(cfg *config.Config, log *slog.Logger) (*Daemon, error) {
 	b := bus.New()
 	return &Daemon{
 		Bus: b, Calib: store, Profiles: profiles, Log: log, Socket: ipc.SocketPath(),
-		Router:  route.NewRouter(b, profiles, log),
+		Router:     route.NewRouter(b, profiles, log),
+		PluginDirs: plugin.Dirs(), catalog: plugin.NewCatalog(log),
 		initial: cfg,
 		ready:   make(chan struct{}),
 	}, nil
@@ -123,6 +126,14 @@ func (d *Daemon) Workbench() (*workbench.Workbench, <-chan struct{}) {
 		return rt.wb, rt.done
 	}
 	return workbench.New(can.NewHub(), d.Log, ""), nil
+}
+
+// Plugins describes the plugins found for the active config.
+func (d *Daemon) Plugins() []plugin.Info {
+	if rt := d.current(); rt != nil {
+		return rt.plugins
+	}
+	return nil
 }
 
 // Modules returns a copy of the module states.
@@ -244,7 +255,7 @@ func (d *Daemon) ValidateConfig(text string) (*config.Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err := buildModules(cfg); err != nil {
+	if _, _, err := d.buildModules(cfg); err != nil {
 		return nil, nil, err
 	}
 	var warnings []string

@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/loom-racing/loom/internal/can"
 	"github.com/loom-racing/loom/internal/config"
 	"github.com/loom-racing/loom/internal/module"
+	"github.com/loom-racing/loom/internal/plugin"
 	"github.com/loom-racing/loom/internal/workbench"
 )
 
@@ -18,6 +21,7 @@ import (
 // the bus, calibrations, routes, web UI and game session stay up.
 type runtime struct {
 	cfg     *config.Config
+	plugins []plugin.Info
 	can     *can.Hub
 	wb      *workbench.Workbench
 	modules []*ModuleState
@@ -32,17 +36,50 @@ type builtModule struct {
 	mod module.Module
 }
 
+// loadPlugins describes the plugins in the plugin directory and config and
+// returns the module types they provide. A configured plugin that can't be
+// loaded, or a type clash, is an error; a broken plugin that was only found
+// in the directory is just reported.
+func (d *Daemon) loadPlugins(cfg *config.Config) ([]plugin.Info, map[string]module.Type, error) {
+	var explicit []string
+	for _, p := range cfg.Plugins {
+		explicit = append(explicit, p.Path)
+	}
+	infos := d.catalog.Load(plugin.Find(d.PluginDirs, explicit))
+	types, errs := plugin.Types(infos, d.Log)
+	for _, in := range infos {
+		if in.Err != "" && slices.ContainsFunc(explicit, func(p string) bool { return sameFile(p, in.Path) }) {
+			errs = append(errs, fmt.Errorf("plugin %s: %s", in.Path, in.Err))
+		}
+	}
+	return infos, types, errors.Join(errs...)
+}
+
+func sameFile(a, b string) bool {
+	aa, err1 := filepath.Abs(a)
+	bb, err2 := filepath.Abs(b)
+	return err1 == nil && err2 == nil && aa == bb
+}
+
 // buildModules constructs every enabled module. Constructors only parse and
 // validate options, so this doubles as a dry run for config validation.
-func buildModules(cfg *config.Config) ([]builtModule, error) {
+// Plugin modules start a short-lived plugin process to check options.
+func (d *Daemon) buildModules(cfg *config.Config) ([]builtModule, []plugin.Info, error) {
 	var out []builtModule
+	infos, ptypes, perr := d.loadPlugins(cfg)
 	var errs []error
+	if perr != nil {
+		errs = append(errs, perr)
+	}
 	for _, mc := range cfg.Modules {
 		if !mc.IsEnabled() {
 			out = append(out, builtModule{cfg: mc})
 			continue
 		}
 		typ, err := module.Lookup(mc.Type)
+		if pt, ok := ptypes[mc.Type]; ok && err != nil {
+			typ, err = pt, nil
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("module %q: %w", mc.Name, err))
 			continue
@@ -54,11 +91,11 @@ func buildModules(cfg *config.Config) ([]builtModule, error) {
 		}
 		out = append(out, builtModule{cfg: mc, mod: m})
 	}
-	return out, errors.Join(errs...)
+	return out, infos, errors.Join(errs...)
 }
 
 func (d *Daemon) startRuntime(parent context.Context, cfg *config.Config) (*runtime, error) {
-	mods, err := buildModules(cfg)
+	mods, infos, err := d.buildModules(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +105,7 @@ func (d *Daemon) startRuntime(parent context.Context, cfg *config.Config) (*runt
 	}
 	ctx, cancel := context.WithCancel(parent)
 	rt := &runtime{
-		cfg: cfg, can: hub, cancel: cancel, done: make(chan struct{}),
+		cfg: cfg, plugins: infos, can: hub, cancel: cancel, done: make(chan struct{}),
 		wb: workbench.New(hub, d.Log, workbench.DefaultCaptureDir()),
 	}
 	rt.wg.Go(func() { hub.Run(ctx) })

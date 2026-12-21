@@ -25,6 +25,13 @@ in
       description = "The loom package.";
     };
 
+    plugins = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      example = lib.literalExpression "[ loom.packages.\${system}.example-plugin ]";
+      description = "Plugin packages, linked into ~/.local/share/loom/plugins.";
+    };
+
     settings = lib.mkOption {
       type = lib.types.nullOr toml.type;
       default = null;
@@ -51,6 +58,11 @@ in
 
   config = lib.mkIf cfg.enable {
     home.packages = [ cfg.package ];
+
+    xdg.dataFile."loom/plugins" = lib.mkIf (cfg.plugins != [ ]) {
+      source = "${pkgs.symlinkJoin { name = "loom-plugins"; paths = cfg.plugins; }}/bin";
+      recursive = true;
+    };
 
     xdg.configFile."loom/config.toml" = lib.mkIf (cfg.settings != null) {
       source = toml.generate "loom-config.toml" cfg.settings;

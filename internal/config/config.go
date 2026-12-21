@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
@@ -22,6 +23,7 @@ type Config struct {
 	Web     Web       `toml:"web"`
 	CAN     []CANPort `toml:"can"`
 	Modules []Module  `toml:"module"`
+	Plugins []Plugin  `toml:"plugin"`
 
 	meta toml.MetaData
 	Path string `toml:"-"` // file it was loaded from, "" for built-in
@@ -31,6 +33,12 @@ type Config struct {
 type CANPort struct {
 	Name      string `toml:"name"`
 	Interface string `toml:"interface"` // can0, vcan0, or virtual:<name>
+}
+
+// Plugin is a plugin binary outside the plugins directory
+// (~/.local/share/loom/plugins is searched automatically).
+type Plugin struct {
+	Path string `toml:"path"` // absolute, or relative to the config file; ~/ expands
 }
 
 type Web struct {
@@ -104,6 +112,19 @@ func Parse(text, path string) (*Config, error) {
 			return nil, fmt.Errorf("config %s: duplicate CAN port %q", displayPath(path), p.Name)
 		}
 		ports[p.Name] = true
+	}
+	for i := range c.Plugins {
+		p := &c.Plugins[i]
+		if p.Path == "" {
+			return nil, fmt.Errorf("config %s: [[plugin]] #%d needs a path", displayPath(path), i+1)
+		}
+		if rest, ok := strings.CutPrefix(p.Path, "~/"); ok {
+			if home, err := os.UserHomeDir(); err == nil {
+				p.Path = filepath.Join(home, rest)
+			}
+		} else if !filepath.IsAbs(p.Path) && path != "" {
+			p.Path = filepath.Join(filepath.Dir(path), p.Path)
+		}
 	}
 	seen := map[string]bool{}
 	for i := range c.Modules {

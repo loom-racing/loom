@@ -15,7 +15,7 @@ func (s *Server) configRoutes(mux *http.ServeMux) {
 		}
 		s.render(w, "config", map[string]any{
 			"Page": "config", "Text": text, "Path": path,
-			"Builtin": s.d.Config().Path == "", "Managed": s.d.ConfigManaged(), "Types": module.Types(),
+			"Builtin": s.d.Config().Path == "", "Managed": s.d.ConfigManaged(), "Types": module.Types(), "Plugins": s.d.Plugins(), "PluginDir": s.d.PluginDirs[0],
 		})
 	})
 	type req struct{ Text string }
