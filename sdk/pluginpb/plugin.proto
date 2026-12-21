@@ -1,0 +1,141 @@
+// Wire protocol between loom (host) and out-of-process plugins, carried by
+// hashicorp/go-plugin over gRPC. Plugins written in Go use the sdk package
+// and never see this; it is documented for plugins in other languages.
+syntax = "proto3";
+
+package loom.plugin.v1;
+
+option go_package = "github.com/loom-racing/loom/sdk/pluginpb";
+
+service Plugin {
+  // Describe lists the module types the plugin provides.
+  rpc Describe(DescribeRequest) returns (Description);
+  // Check validates a module's options without running it (config dry run).
+  rpc Check(CheckRequest) returns (CheckResponse);
+  // Run runs one module instance. The host sends Start first; the module
+  // runs until the host closes the stream or the module returns, in which
+  // case the RPC ends with its error status.
+  rpc Run(stream HostMessage) returns (stream ModuleMessage);
+}
+
+message DescribeRequest {}
+
+message Description {
+  string name = 1;
+  string version = 2;
+  repeated ModuleType types = 3;
+}
+
+message ModuleType {
+  string name = 1; // e.g. "audi.seat"; must contain a dot
+  string description = 2;
+}
+
+message CheckRequest {
+  string type = 1;
+  string options_toml = 2; // the [module.options] table as a TOML document
+}
+
+message CheckResponse {
+  string error = 1; // empty = valid
+}
+
+message Signal {
+  string name = 1;
+  double value = 2;
+  int64 time_unix_nano = 3;
+}
+
+message Frame {
+  uint32 id = 1;
+  bool extended = 2;
+  bool rtr = 3;
+  bytes data = 4; // 0..8 bytes
+  int64 time_unix_nano = 5;
+  bool tx = 6; // echo of a frame sent from this machine
+}
+
+// Host -> module.
+message HostMessage {
+  oneof msg {
+    Start start = 1;
+    Signals signals = 2;
+    Frames frames = 3;
+    Reply reply = 4;
+  }
+}
+
+message Start {
+  string type = 1;
+  string name = 2; // instance name from config
+  string options_toml = 3;
+}
+
+// A batch for subscription `sub`.
+message Signals {
+  uint32 sub = 1;
+  repeated Signal signals = 2;
+}
+
+message Frames {
+  uint32 sub = 1;
+  repeated Frame frames = 2;
+}
+
+// Answer to a request (CAN send, subscribe) with the same id.
+message Reply {
+  uint32 request = 1;
+  string error = 2;
+}
+
+// Module -> host.
+message ModuleMessage {
+  oneof msg {
+    Publish publish = 1;
+    Subscribe subscribe = 2;
+    CANSubscribe can_subscribe = 3;
+    CANSend can_send = 4;
+    Unsubscribe unsubscribe = 5;
+    Log log = 6;
+  }
+}
+
+message Publish {
+  repeated Signal signals = 1;
+}
+
+// Subscribe to signals matching glob patterns ("car.*"). The host first
+// sends the current values of matching signals, then changes.
+message Subscribe {
+  uint32 request = 1; // also the subscription id
+  repeated string patterns = 2;
+}
+
+message CANFilter {
+  uint32 id = 1;
+  uint32 mask = 2; // 0 = match every id
+  bool extended = 3;
+}
+
+message CANSubscribe {
+  uint32 request = 1; // also the subscription id
+  string port = 2;
+  repeated CANFilter filters = 3; // none = every frame
+  bool include_tx = 4;
+}
+
+message CANSend {
+  uint32 request = 1;
+  string port = 2;
+  repeated Frame frames = 3;
+}
+
+message Unsubscribe {
+  uint32 sub = 1;
+}
+
+message Log {
+  int32 level = 1; // slog levels: -4 debug, 0 info, 4 warn, 8 error
+  string msg = 2;
+  repeated string attrs = 3; // key, value, key, value...
+}
