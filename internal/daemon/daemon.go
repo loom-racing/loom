@@ -21,6 +21,7 @@ import (
 	"github.com/loom-racing/loom/internal/ipc"
 	"github.com/loom-racing/loom/internal/launcher"
 	"github.com/loom-racing/loom/internal/module"
+	"github.com/loom-racing/loom/internal/route"
 	"github.com/loom-racing/loom/internal/workbench"
 )
 
@@ -47,6 +48,8 @@ type Daemon struct {
 	CAN       *can.Hub
 	Workbench *workbench.Workbench
 	Calib     *calib.Store
+	Profiles  *route.Profiles
+	Router    *route.Router
 	Log       *slog.Logger
 	Socket    string
 
@@ -62,18 +65,26 @@ func New(cfg *config.Config, log *slog.Logger) (*Daemon, error) {
 	for _, p := range cfg.CAN {
 		hub.Add(can.NewPort(p.Name, p.Interface, log))
 	}
-	// Calibrations live next to the config file they belong to.
-	calPath := calib.DefaultPath()
+	// Calibrations and route profiles live next to the config file they
+	// belong to (UI-managed files, separate from the hand-written config).
+	dir := filepath.Dir(calib.DefaultPath())
 	if cfg.Path != "" {
-		calPath = filepath.Join(filepath.Dir(cfg.Path), "calibration.toml")
+		dir = filepath.Dir(cfg.Path)
 	}
-	store, err := calib.Open(calPath)
+	store, err := calib.Open(filepath.Join(dir, "calibration.toml"))
 	if err != nil {
 		return nil, err
 	}
+	profiles, err := route.OpenProfiles(filepath.Join(dir, "profiles"))
+	if err != nil {
+		return nil, err
+	}
+	b := bus.New()
 	return &Daemon{
-		Cfg: cfg, Bus: bus.New(), CAN: hub, Calib: store, Log: log, Socket: ipc.SocketPath(),
+		Cfg: cfg, Bus: b, CAN: hub, Calib: store, Log: log, Socket: ipc.SocketPath(),
 		Workbench: workbench.New(hub, log, workbench.DefaultCaptureDir()),
+		Profiles:  profiles,
+		Router:    route.NewRouter(b, profiles, log),
 		ready:     make(chan struct{}),
 	}, nil
 }
@@ -125,6 +136,7 @@ func (d *Daemon) Run(ctx context.Context, handler func(*Daemon) http.Handler) er
 	var wg sync.WaitGroup
 	wg.Go(func() { d.CAN.Run(ctx) })
 	wg.Go(func() { d.Workbench.Run(ctx) })
+	wg.Go(func() { d.Router.Run(ctx) })
 	if err := d.startModules(ctx, &wg); err != nil {
 		cancel()
 		wg.Wait()
@@ -247,11 +259,13 @@ func (d *Daemon) handleSession(m ipc.Message) (func(), error) {
 
 	d.Log.Info("game session started", "game", game.ID, "pid", m.PID)
 	d.Bus.Set("session.active", 1)
+	d.Router.SetGame(game.ID)
 	return func() {
 		d.mu.Lock()
 		d.session = nil
 		d.mu.Unlock()
 		d.Bus.Set("session.active", 0)
+		d.Router.SetGame("")
 		d.Log.Info("game session ended", "game", game.ID)
 	}, nil
 }

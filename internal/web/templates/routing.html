@@ -1,0 +1,98 @@
+{{define "content"}}
+<script>window.loomTabs = {{.Tabs}}; window.loomProfiles = {{.Profiles}};</script>
+<script src="/static/js/routing.js"></script>
+
+<div x-data="routing(window.loomTabs, window.loomProfiles)" class="space-y-6">
+  <div class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="page-title">Routing</h1>
+      <p class="text-sm text-zinc-500">Derived signals: each route publishes <span class="font-mono">to</span> from an expression over other signals.
+        Game profiles override base routes with the same <span class="font-mono">to</span> and switch automatically when the game starts.</p>
+    </div>
+    <div class="rounded-md border border-zinc-800 px-3 py-1.5 text-sm">
+      <span class="text-zinc-500">active:</span>
+      <span class="font-mono text-zinc-100" x-text="active.join(' + ')"></span>
+      <span x-show="game && !isActive(game)" class="text-zinc-500" x-text="'(' + game + ' has no profile)'"></span>
+    </div>
+  </div>
+
+  <!-- Profile tabs -->
+  <div class="flex gap-1 border-b border-zinc-800">
+    <template x-for="t in tabs" :key="t.id">
+      <button @click="selectTab(t.id)" class="-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm"
+              :class="tab === t.id ? 'border-amber-400 text-zinc-50' : 'border-transparent text-zinc-400 hover:text-zinc-200'">
+        <span x-text="t.name"></span>
+        <span class="h-1.5 w-1.5 rounded-full bg-emerald-400" :class="isActive(t.id) ? '' : 'hidden'" title="active"></span>
+        <span class="text-xs text-zinc-600" x-text="(profiles[t.id] || []).length || ''"></span>
+      </button>
+    </template>
+  </div>
+
+  <section class="card p-0">
+    <table class="w-full text-sm">
+      <thead class="text-left text-xs text-zinc-500">
+        <tr>
+          <th class="px-3 py-2 font-medium">Output signal</th>
+          <th class="px-3 py-2 font-medium">Expression</th>
+          <th class="w-24 px-3 py-2 font-medium">Smoothing</th>
+          <th class="w-40 px-3 py-2 text-right font-medium">Value</th>
+          <th class="w-20 px-3 py-2"></th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-zinc-800/70">
+        <template x-for="(r, i) in rows" :key="i">
+          <tr :class="r.disabled && 'opacity-50'">
+            <td class="px-3 py-2 align-top">
+              <input x-model="r.to" @input="edited(i)" placeholder="cluster.speed" class="input w-full font-mono">
+              <span x-show="overridden(r)" class="mt-1 block text-xs text-sky-400">overrides base</span>
+            </td>
+            <td class="px-3 py-2 align-top">
+              <input x-model="r.expr" @input="edited(i)" placeholder="car.speed * 3.6" class="input w-full font-mono">
+              <template x-if="liveValue(r, i).missing">
+                <span class="mt-1 block text-xs text-zinc-500" x-text="'waiting for ' + liveValue(r, i).missing.join(', ')"></span>
+              </template>
+              <template x-if="liveValue(r, i).error">
+                <span class="mt-1 block text-xs text-red-400" x-text="liveValue(r, i).error"></span>
+              </template>
+            </td>
+            <td class="px-3 py-2 align-top">
+              <div class="flex items-center gap-1">
+                <input x-model.number="r.smoothing_ms" @input="edited(i)" type="number" min="0" class="input w-16 text-right">
+                <span class="text-xs text-zinc-500">ms</span>
+              </div>
+            </td>
+            <td class="px-3 py-2 text-right align-top font-mono tabular-nums">
+              <span :class="liveValue(r, i).live ? 'text-zinc-50' : 'text-zinc-500'" x-text="liveValue(r, i).overridden ? 'overridden by ' + game : fmt(liveValue(r, i).value)"></span>
+            </td>
+            <td class="px-3 py-2 text-right align-top">
+              <div class="flex items-center justify-end gap-2 pt-1.5">
+                <label class="text-xs text-zinc-500" title="disable"><input type="checkbox" :checked="!r.disabled" @change="r.disabled = !$event.target.checked; edited(i)" class="accent-amber-400"></label>
+                <button @click="remove(i)" class="text-xs text-red-400 hover:text-red-300">delete</button>
+              </div>
+            </td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+    <p x-show="!rows.length" class="p-4 text-sm text-zinc-500">No routes in this profile.</p>
+    <div class="flex items-center gap-3 border-t border-zinc-800 p-3">
+      <button @click="add()" class="btn">Add route</button>
+      <span class="flex-1"></span>
+      <span x-show="error" class="text-sm text-red-400" x-text="error"></span>
+      <span x-show="saved && !dirty" class="text-sm text-emerald-400">saved</span>
+      <span x-show="dirty" class="text-sm text-amber-300">unsaved changes</span>
+      <button @click="save()" class="btn btn-primary" :disabled="!dirty" :class="!dirty && 'opacity-40'">Save profile</button>
+    </div>
+  </section>
+
+  <section class="card text-sm text-zinc-400">
+    <h2 class="card-title">Expressions</h2>
+    <ul class="space-y-1">
+      <li>Signals by name: <span class="code">car.speed * 3.6</span>, <span class="code">input.throttle.raw / 4095</span>. Comparisons give 1 or 0: <span class="code">car.rpm &gt; 7000</span>.</li>
+      <li>Operators <span class="font-mono">+ - * / % ^ == != &lt; &gt; &amp;&amp; || !</span> and <span class="code">cond ? a : b</span>.</li>
+      <li>Functions: <span class="font-mono">abs min max round floor ceil</span>, <span class="code">clamp(v, lo, hi)</span>, <span class="code">map_range(v, in_lo, in_hi, out_lo, out_hi)</span>.</li>
+      <li>Routes can read other routes; loops are rejected. A route waits until all its inputs exist.</li>
+    </ul>
+  </section>
+</div>
+{{end}}
