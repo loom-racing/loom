@@ -31,3 +31,50 @@ name = "rx8-cluster"
 can = "rig"
 definition = "rx8"
 stale = "1s"
+
+# DIY controllers on the rig bus. "diy" is loom's suggested protocol
+# (`loom can-def diy`); point definition at your own file if your firmware
+# uses a different layout.
+[[module]]
+type = "can.decoder"
+name = "controllers"
+[module.options]
+can = "rig"
+definition = "diy"
+
+# Calibration: input.<axis>.raw -> input.<axis> (0..1), tuned on the
+# Calibration page. Axes fall back to 0 if their raw value stops updating.
+[[module]]
+type = "input.calibrate"
+name = "calibration"
+[module.options]
+axes = ["throttle", "brake", "clutch", "handbrake"]
+timeout = "100ms"
+
+# Virtual joystick that games bind to. Buttons 1-8 = gears, 9 = reverse,
+# 10/11 = sequential up/down. Signals silent for `timeout` go neutral.
+[[module]]
+type = "uinput.joystick"
+name = "rig-joystick"
+[module.options]
+device_name = "loom Rig Controls"
+timeout = "250ms"
+axis = [
+  { signal = "input.throttle", axis = "x" },
+  { signal = "input.brake", axis = "y" },
+  { signal = "input.clutch", axis = "z" },
+  { signal = "input.handbrake", axis = "rx" },
+]
+button = [
+  { signal = "input.shifter.gear", button = 1, equals = 1 },
+  { signal = "input.shifter.gear", button = 2, equals = 2 },
+  { signal = "input.shifter.gear", button = 3, equals = 3 },
+  { signal = "input.shifter.gear", button = 4, equals = 4 },
+  { signal = "input.shifter.gear", button = 5, equals = 5 },
+  { signal = "input.shifter.gear", button = 6, equals = 6 },
+  { signal = "input.shifter.gear", button = 7, equals = 7 },
+  { signal = "input.shifter.gear", button = 8, equals = 8 },
+  { signal = "input.shifter.gear", button = 9, equals = -1 },
+  { signal = "input.shifter.up", button = 10 },
+  { signal = "input.shifter.down", button = 11 },
+]

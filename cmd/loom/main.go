@@ -26,6 +26,8 @@ import (
 
 	// Built-in modules register themselves.
 	_ "github.com/loom-racing/loom/internal/games/beamng"
+	_ "github.com/loom-racing/loom/internal/input"
+	_ "github.com/loom-racing/loom/internal/uinput"
 )
 
 func main() {
@@ -79,7 +81,12 @@ func runDaemon(args []string, log *slog.Logger) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := daemon.New(cfg, log).Run(ctx, web.Handler); err != nil {
+	d, err := daemon.New(cfg, log)
+	if err != nil {
+		log.Error("daemon", "err", err)
+		return 1
+	}
+	if err := d.Run(ctx, web.Handler); err != nil {
 		log.Error("daemon", "err", err)
 		return 1
 	}
@@ -100,7 +107,10 @@ func runGame(args []string, log *slog.Logger) int {
 			if err != nil {
 				return nil, err
 			}
-			d := daemon.New(cfg, log)
+			d, err := daemon.New(cfg, log)
+			if err != nil {
+				return nil, err
+			}
 			d.Socket = socket
 			ctx, cancel := context.WithCancel(ctx)
 			errc := make(chan error, 1)

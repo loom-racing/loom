@@ -14,15 +14,17 @@ import (
 	"sync"
 
 	"github.com/loom-racing/loom/internal/bus"
+	"github.com/loom-racing/loom/internal/calib"
 	"github.com/loom-racing/loom/internal/can"
 )
 
 // Env is what a running module gets from the core.
 type Env struct {
-	Name string // instance name from config
-	Bus  *bus.Bus
-	Log  *slog.Logger
-	CAN  *can.Hub // shared CAN ports, by name from [[can]] config
+	Name  string // instance name from config
+	Bus   *bus.Bus
+	Log   *slog.Logger
+	CAN   *can.Hub     // shared CAN ports, by name from [[can]] config
+	Calib *calib.Store // axis calibrations, edited from the UI
 }
 
 // Module is a running unit. Run blocks until ctx is cancelled or the module

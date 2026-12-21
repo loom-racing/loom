@@ -1,0 +1,111 @@
+{{define "content"}}
+<script>window.loomAxes = {{.Axes}}; window.loomCal = {{.Cal}};</script>
+<script src="/static/js/calibration.js"></script>
+
+<div x-data="calibration(window.loomAxes || [], window.loomCal)" class="space-y-6">
+  <div>
+    <h1 class="page-title">Calibration</h1>
+    <p class="text-sm text-zinc-500">Changes apply immediately and are saved to <span class="font-mono">calibration.toml</span>. Drag curve points; double-click to add one, right-click to remove it.</p>
+  </div>
+
+  <template x-if="!axes.length">
+    <div class="card text-zinc-400">No calibrated axes. Add an <code class="code">input.calibrate</code> module to your config.</div>
+  </template>
+
+  <div class="grid gap-6 2xl:grid-cols-2">
+    <template x-for="axis in axes" :key="axis">
+      <template x-if="cal[axis]"><section class="card space-y-5">
+        <!-- Header -->
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <span class="h-2 w-2 rounded-full" :class="live(axis) ? 'bg-emerald-400' : 'bg-zinc-600'"></span>
+            <h2 class="text-lg font-semibold capitalize text-zinc-50" x-text="axis"></h2>
+            <span class="text-xs text-zinc-500" x-text="live(axis) ? '' : 'no data from controller'"></span>
+          </div>
+          <span class="text-xs" :class="status[axis] === 'saved' || status[axis] === 'saving' ? 'text-zinc-500' : 'text-red-400'" x-text="status[axis] || ''"></span>
+        </div>
+
+        <div class="grid gap-6 md:grid-cols-[1fr_auto]">
+          <div class="space-y-5">
+            <!-- Live values -->
+            <div class="space-y-3">
+              <div>
+                <div class="mb-1 flex justify-between text-xs text-zinc-500">
+                  <span>raw</span><span class="font-mono tabular-nums text-zinc-300" x-text="raw[axis] ?? '–'"></span>
+                </div>
+                <div class="relative h-3 overflow-hidden rounded bg-zinc-800">
+                  <div class="absolute inset-y-0 border-x border-zinc-500 bg-zinc-700/50" :style="rangeBox(axis)"></div>
+                  <div class="absolute inset-y-0 w-0.5 bg-sky-400" :style="'left:' + rawPos(axis) + '%'"></div>
+                </div>
+              </div>
+              <div>
+                <div class="mb-1 flex justify-between text-xs text-zinc-500">
+                  <span>output</span><span class="font-mono tabular-nums text-zinc-100" x-text="pct(out[axis])"></span>
+                </div>
+                <div class="h-3 overflow-hidden rounded bg-zinc-800">
+                  <div class="h-full bg-amber-400" :style="'width:' + ((out[axis] || 0) * 100) + '%'"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Range -->
+            <div class="space-y-2">
+              <div class="flex items-end gap-2 text-sm">
+                <label class="space-y-1"><span class="block text-xs text-zinc-500">raw at rest</span>
+                  <input type="number" x-model.number="cal[axis].raw_min" @input="changed(axis)" class="input w-28 text-right font-mono"></label>
+                <label class="space-y-1"><span class="block text-xs text-zinc-500">raw fully pressed</span>
+                  <input type="number" x-model.number="cal[axis].raw_max" @input="changed(axis)" class="input w-28 text-right font-mono"></label>
+                <template x-if="!learning[axis]">
+                  <button @click="startLearn(axis)" class="btn" :disabled="!live(axis)" :class="!live(axis) && 'opacity-40'">Learn range</button>
+                </template>
+                <template x-if="learning[axis]">
+                  <button @click="finishLearn(axis)" class="btn btn-primary">Done</button>
+                </template>
+              </div>
+              <p x-show="learning[axis]" class="text-xs text-amber-300">
+                Move it through its full travel a few times, then press Done.
+                Seen <span class="font-mono" x-text="learning[axis]?.min"></span> – <span class="font-mono" x-text="learning[axis]?.max"></span>.
+              </p>
+              <label class="flex items-center gap-1.5 text-sm text-zinc-400">
+                <input type="checkbox" x-model="cal[axis].invert" @change="changed(axis)" class="accent-amber-400"> invert</label>
+            </div>
+
+            <!-- Deadzones and smoothing -->
+            <div class="grid grid-cols-3 gap-4 text-sm">
+              <label class="space-y-1"><span class="flex justify-between text-xs text-zinc-500">deadzone start <span x-text="pct(cal[axis].deadzone_low)"></span></span>
+                <input type="range" min="0" max="0.45" step="0.005" x-model.number="cal[axis].deadzone_low" @input="changed(axis)" class="w-full accent-amber-400"></label>
+              <label class="space-y-1"><span class="flex justify-between text-xs text-zinc-500">deadzone end <span x-text="pct(cal[axis].deadzone_high)"></span></span>
+                <input type="range" min="0" max="0.45" step="0.005" x-model.number="cal[axis].deadzone_high" @input="changed(axis)" class="w-full accent-amber-400"></label>
+              <label class="space-y-1"><span class="flex justify-between text-xs text-zinc-500">smoothing <span x-text="cal[axis].smoothing_ms + ' ms'"></span></span>
+                <input type="range" min="0" max="100" step="1" x-model.number="cal[axis].smoothing_ms" @input="changed(axis)" class="w-full accent-amber-400"></label>
+            </div>
+          </div>
+
+          <!-- Curve editor -->
+          <div class="space-y-2">
+            <!-- No <template> inside SVG: Alpine can't use them there. -->
+            <svg viewBox="-6 -6 212 212" class="h-56 w-56 touch-none select-none rounded border border-zinc-800 bg-zinc-950"
+                 @dblclick="addPoint(axis, $event)" @pointerdown="pointerDown(axis, $event)"
+                 @pointermove="onDrag(axis, $event)" @contextmenu.prevent="contextMenu(axis, $event)">
+              <g class="stroke-zinc-800" stroke-width="1">
+                <line x1="50" y1="0" x2="50" y2="200"></line><line x1="100" y1="0" x2="100" y2="200"></line><line x1="150" y1="0" x2="150" y2="200"></line>
+                <line x1="0" y1="50" x2="200" y2="50"></line><line x1="0" y1="100" x2="200" y2="100"></line><line x1="0" y1="150" x2="200" y2="150"></line>
+              </g>
+              <rect x="0" y="0" width="200" height="200" fill="none" class="stroke-zinc-700"></rect>
+              <line x1="0" y1="200" x2="200" y2="0" class="stroke-zinc-700" stroke-dasharray="3 3"></line>
+              <path :d="curvePath(axis)" fill="none" class="stroke-amber-400" stroke-width="2"></path>
+              <g x-html="pointsSvg(axis)"></g>
+              <circle r="4" class="fill-sky-400" :cx="dot(axis)?.x ?? -100" :cy="dot(axis)?.y ?? -100"></circle>
+            </svg>
+            <div class="flex flex-wrap gap-1">
+              <template x-for="name in Object.keys(presets)" :key="name">
+                <button @click="setPreset(axis, name)" class="rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300 hover:bg-zinc-700" x-text="name"></button>
+              </template>
+            </div>
+          </div>
+        </div>
+      </section></template>
+    </template>
+  </div>
+</div>
+{{end}}

@@ -8,6 +8,8 @@ Status:
 - Milestone 1 (core, BeamNG, Steam wrapper, signal monitor) is done.
 - Milestone 2 (SocketCAN, RX8 cluster encoder, CAN workbench) is done in software and
   still needs checking on the real cluster.
+- Milestone 3 (CAN controllers, calibration, virtual joystick) is done in software and
+  still needs checking with real controllers.
 
 ## Using it
 
@@ -63,6 +65,24 @@ Values marked CALIBRATE in that file are guesses that need checking on the real 
 - **Record**: candump-format captures in `~/.local/state/loom/captures`, which
   `canplayer` and SavvyCAN can read.
 
+## Controllers
+
+DIY pedals, shifter and handbrake: CAN frames → `can.decoder` → `input.<axis>.raw` →
+`input.calibrate` → `input.<axis>` (0..1) → `uinput.joystick` → games.
+
+- **Protocol.** `loom can-def diy` prints the suggested firmware format: raw readings,
+  little-endian, low IDs (0x080–0x082), fixed send rates. Any other layout works with
+  your own definition file.
+- **Calibration** (Calibration page): learn range, invert, deadzones, response curve
+  and smoothing. Changes apply live and are saved to `~/.config/loom/calibration.toml`.
+- **Fail-safe.** An axis whose raw value stops updating for 100 ms drops to 0. The
+  joystick returns any signal silent for its `timeout` to neutral, so a dead shifter
+  releases its gear button.
+- **Virtual joystick.** Appears to games as a USB joystick (pid.codes test VID/PID
+  1209:0001). Creating it needs write access to `/dev/uinput`; `hardware.uinput.enable`
+  in the NixOS module provides it. You can also simulate controllers from the CAN
+  workbench: send pedal frames periodically and watch the Calibration page move.
+
 The UI only answers on localhost and rejects cross-site requests, so a web page can't
 send frames to your car parts.
 
@@ -74,8 +94,12 @@ send frames to your car parts.
   modules register in `init()`, and the daemon builds them from `[[module]]` config.
   `Env` gives access to the bus and the shared CAN ports.
 - `internal/can`: shared, self-reconnecting CAN ports (SocketCAN and in-process virtual
-  buses). `internal/can/encoder` holds the frame definitions and the encoder module.
+  buses). `internal/can/codec` holds the frame definitions and the encoder/decoder modules.
 - `internal/workbench`: sniffer, senders, sweeps, marks and recorder.
+- `internal/calib`: the axis calibration store and math. `internal/input` holds the
+  `input.calibrate` module.
+- `internal/uinput`: virtual input devices via `/dev/uinput` and the
+  `uinput.joystick` module.
 - `internal/daemon`: supervises modules (restarts them with backoff, recovers from
   panics), tracks game sessions and serves the UI.
 - `internal/ipc`: wrapper ↔ daemon over `$XDG_RUNTIME_DIR/loom.sock`. A session is a
@@ -90,6 +114,7 @@ send frames to your car parts.
 ```sh
 nix develop
 go test -race ./...             # the SocketCAN test runs only if vcan0 exists
+LOOM_TEST_UINPUT=1 go test ./internal/uinput   # creates a real virtual joystick
 go generate ./internal/web      # rebuild static/app.css after template changes
 go run ./cmd/outgauge-sim       # fake BeamNG telemetry, no game needed
 ```

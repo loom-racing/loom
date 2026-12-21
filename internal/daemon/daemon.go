@@ -10,10 +10,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/loom-racing/loom/internal/bus"
+	"github.com/loom-racing/loom/internal/calib"
 	"github.com/loom-racing/loom/internal/can"
 	"github.com/loom-racing/loom/internal/config"
 	"github.com/loom-racing/loom/internal/ipc"
@@ -44,6 +46,7 @@ type Daemon struct {
 	Bus       *bus.Bus
 	CAN       *can.Hub
 	Workbench *workbench.Workbench
+	Calib     *calib.Store
 	Log       *slog.Logger
 	Socket    string
 
@@ -54,16 +57,25 @@ type Daemon struct {
 	session *Session
 }
 
-func New(cfg *config.Config, log *slog.Logger) *Daemon {
+func New(cfg *config.Config, log *slog.Logger) (*Daemon, error) {
 	hub := can.NewHub()
 	for _, p := range cfg.CAN {
 		hub.Add(can.NewPort(p.Name, p.Interface, log))
 	}
+	// Calibrations live next to the config file they belong to.
+	calPath := calib.DefaultPath()
+	if cfg.Path != "" {
+		calPath = filepath.Join(filepath.Dir(cfg.Path), "calibration.toml")
+	}
+	store, err := calib.Open(calPath)
+	if err != nil {
+		return nil, err
+	}
 	return &Daemon{
-		Cfg: cfg, Bus: bus.New(), CAN: hub, Log: log, Socket: ipc.SocketPath(),
+		Cfg: cfg, Bus: bus.New(), CAN: hub, Calib: store, Log: log, Socket: ipc.SocketPath(),
 		Workbench: workbench.New(hub, log, workbench.DefaultCaptureDir()),
 		ready:     make(chan struct{}),
-	}
+	}, nil
 }
 
 // Ready is closed once the daemon accepts sessions and UI connections.
@@ -158,7 +170,7 @@ func (d *Daemon) startModules(ctx context.Context, wg *sync.WaitGroup) error {
 		if err != nil {
 			return fmt.Errorf("module %q: %w", mc.Name, err)
 		}
-		env := module.Env{Name: mc.Name, Bus: d.Bus, CAN: d.CAN, Log: d.Log.With("module", mc.Name)}
+		env := module.Env{Name: mc.Name, Bus: d.Bus, CAN: d.CAN, Calib: d.Calib, Log: d.Log.With("module", mc.Name)}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

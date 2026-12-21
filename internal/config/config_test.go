@@ -7,7 +7,7 @@ func TestDefaultConfigParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Web.Listen != "127.0.0.1:8420" || len(c.Modules) != 2 || len(c.CAN) != 1 {
+	if c.Web.Listen != "127.0.0.1:8420" || len(c.Modules) != 5 || len(c.CAN) != 1 {
 		t.Fatalf("unexpected default config: %+v", c)
 	}
 	var opts struct{ Listen string }
@@ -53,5 +53,23 @@ func TestModuleWithoutOptionsKeepsDefaults(t *testing.T) {
 	}
 	if opts.Listen != "default" {
 		t.Fatalf("Listen = %q, want default kept", opts.Listen)
+	}
+}
+
+// Every module in the default config must build with its options.
+func TestDefaultModulesDecode(t *testing.T) {
+	c, err := Parse(DefaultTOML(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var j struct {
+		Axis   []map[string]any `toml:"axis"`
+		Button []map[string]any `toml:"button"`
+	}
+	if err := c.DecodeOptions(c.Modules[4], &j); err != nil {
+		t.Fatal(err)
+	}
+	if len(j.Axis) != 4 || len(j.Button) != 11 {
+		t.Fatalf("joystick options %+v", j)
 	}
 }
