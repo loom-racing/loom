@@ -13,7 +13,7 @@ import (
 	"sort"
 	"sync"
 
-	"loom/internal/bus"
+	"github.com/loom-racing/loom/internal/bus"
 )
 
 // Env is what a running module gets from the core.

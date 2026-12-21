@@ -13,8 +13,8 @@ import (
 	"net"
 	"time"
 
-	"loom/internal/bus"
-	"loom/internal/module"
+	"github.com/loom-racing/loom/internal/bus"
+	"github.com/loom-racing/loom/internal/module"
 )
 
 func init() {

@@ -15,15 +15,15 @@ import (
 	"os/signal"
 	"syscall"
 
-	"loom/internal/config"
-	"loom/internal/daemon"
-	"loom/internal/ipc"
-	"loom/internal/launcher"
-	"loom/internal/module"
-	"loom/internal/web"
+	"github.com/loom-racing/loom/internal/config"
+	"github.com/loom-racing/loom/internal/daemon"
+	"github.com/loom-racing/loom/internal/ipc"
+	"github.com/loom-racing/loom/internal/launcher"
+	"github.com/loom-racing/loom/internal/module"
+	"github.com/loom-racing/loom/internal/web"
 
 	// Built-in modules register themselves.
-	_ "loom/internal/games/beamng"
+	_ "github.com/loom-racing/loom/internal/games/beamng"
 )
 
 func main() {

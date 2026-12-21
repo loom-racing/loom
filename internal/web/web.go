@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"loom/internal/daemon"
+	"github.com/loom-racing/loom/internal/daemon"
 )
 
 //go:embed templates/*.html

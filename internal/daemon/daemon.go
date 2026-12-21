@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"loom/internal/bus"
-	"loom/internal/config"
-	"loom/internal/ipc"
-	"loom/internal/launcher"
-	"loom/internal/module"
+	"github.com/loom-racing/loom/internal/bus"
+	"github.com/loom-racing/loom/internal/config"
+	"github.com/loom-racing/loom/internal/ipc"
+	"github.com/loom-racing/loom/internal/launcher"
+	"github.com/loom-racing/loom/internal/module"
 )
 
 // ModuleState is a snapshot of one module instance for the UI.

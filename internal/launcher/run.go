@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"loom/internal/ipc"
+	"github.com/loom-racing/loom/internal/ipc"
 )
 
 // Options for Run.

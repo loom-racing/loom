@@ -1,4 +1,4 @@
-module loom
+module github.com/loom-racing/loom
 
 go 1.27
 
