@@ -33,8 +33,10 @@ comment = "PCM: engine speed and vehicle speed"
   bits = 16
   # (km/h + 100) * 100 = m/s * 360 + 10000. The README's formula; the code
   # references an undefined VEHICLE_SPEED_BASE. Verified on a real cluster.
+  # The cluster rounds to the nearest km/h while games round down, so send
+  # 0.49 km/h less: the cluster then shows the same number as the game.
   scale = 360
-  offset = 10000
+  offset = 9951
   min = 0
   max = 83.05           # 299 km/h, the digital speedo's limit
 

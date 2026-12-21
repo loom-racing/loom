@@ -33,17 +33,17 @@ func TestRX8Definition(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 0x201: 4000 rpm -> 15400 = 0x3C28; 100 km/h -> (100+100)*100 = 20000 = 0x4E20.
+	// 0x201: 4000 rpm -> 15400 = 0x3C28; 100 km/h -> (100+100)*100 - 49 = 19951 = 0x4DEF.
 	f := frameByID(t, d, 0x201).Encode(values(map[string]float64{
 		"car.rpm": 4000, "car.speed": 100 / 3.6,
 	}))
-	if got, want := f.String(), "201#3C2800004E200000"; got != want {
+	if got, want := f.String(), "201#3C2800004DEF0000"; got != want {
 		t.Errorf("0x201 = %s, want %s", got, want)
 	}
 
-	// Clamping: 11000 rpm * 3.85 = 42350 = 0xA56E; 83.05 m/s * 360 + 10000 = 39898 = 0x9BDA.
+	// Clamping: 11000 rpm * 3.85 = 42350 = 0xA56E; 83.05 m/s * 360 + 9951 = 39849 = 0x9BA9.
 	f = frameByID(t, d, 0x201).Encode(values(map[string]float64{"car.rpm": 99999, "car.speed": 500}))
-	if got, want := f.String(), "201#A56E00009BDA0000"; got != want {
+	if got, want := f.String(), "201#A56E00009BA90000"; got != want {
 		t.Errorf("clamped 0x201 = %s, want %s", got, want)
 	}
 
