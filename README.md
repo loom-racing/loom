@@ -6,8 +6,8 @@ joysticks. Configuration happens in a local web UI.
 
 Status:
 - Milestone 1 (core, BeamNG, Steam wrapper, signal monitor) is done.
-- Milestone 2 (SocketCAN, RX8 cluster encoder, CAN workbench) is done in software and
-  still needs checking on the real cluster.
+- Milestone 2 (SocketCAN, RX8 cluster encoder, CAN workbench) is done and works with the
+  real cluster.
 - Milestone 3 (CAN controllers, calibration, virtual joystick) is done in software and
   still needs checking with real controllers.
 - Milestone 4 (routing, per-game profiles, config editing with live reload, Nix
@@ -132,6 +132,37 @@ adapter's bitrate when it's plugged in.
 frame definition. The RX8 one is built in (`definition = "rx8"`). To adjust scales or
 bits, run `loom can-def rx8 > rx8.toml`, edit the file and point `definition` at it.
 Values marked CALIBRATE in that file are guesses that need checking on the real cluster.
+
+**RX8 cluster wiring.** Pins starting with 1 are on the small connector, pins starting
+with 2 on the large one.
+
+| Pin | Connect to |
+|---|---|
+| 1C | +12 V (battery) |
+| 1G | +12 V (ignition), required as well as 1C |
+| 1E | ground, shared with the CAN adapter |
+| 1J | CAN-H |
+| 1L | CAN-L |
+| 2K | ground: turns the airbag light off (it is hardwired, not on CAN) |
+
+The bus runs at 500 kbit/s and needs a 120 Ω terminator at each end (about 60 Ω between
+CAN-H and CAN-L with the power off).
+
+On the real cluster:
+- RPM, speed and the battery light are driven over CAN and verified. Other lights in
+  the definition are untested.
+- Coolant temperature is calibrated: the needle sits in the middle from 75 to 104 °C.
+- The oil pressure needle only has "L" and "normal", and games don't report oil
+  pressure, so it shows normal while the engine runs.
+- The speedo is within about 1 km/h of the game.
+- The fuel gauge isn't on CAN. It is most likely read from the tank sender pins.
+
+**CAN adapter.** A CANable 2.0 works well with Elmue's
+[CANable 2.5 firmware](https://github.com/Elmue/CANable-2.5-firmware-Slcan-and-Candlelight)
+in candleLight mode. It uses the standard `gs_usb` driver, so no setup beyond the NixOS
+module is needed. It also reports missing ACKs and bus errors, and its green LED only
+blinks for frames that were acknowledged. The beta candleLight build offered for the
+CANable 2.0 on canable.io hides bus errors.
 
 **Workbench** (`/can` in the UI), for reverse engineering things like the seat:
 - **Sniffer**: one row per ID. Bytes that changed recently are highlighted.
