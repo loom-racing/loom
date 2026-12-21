@@ -83,7 +83,7 @@ in
     # USB adapters (gs_usb / candleLight and other SocketCAN devices): set the
     # bitrate and bring the interface up as soon as it appears.
     services.udev.extraRules = ''
-      ACTION=="add", SUBSYSTEM=="net", KERNEL=="can[0-9]*", RUN+="${ip} link set $name type can bitrate ${toString cfg.can.bitrate} restart-ms ${toString cfg.can.restartMs}", RUN+="${ip} link set $name up"
+      ACTION=="add", SUBSYSTEM=="net", KERNEL=="can[0-9]*", RUN+="${ip} link set $name type can bitrate ${toString cfg.can.bitrate}", RUN+="${pkgs.runtimeShell} -c '${ip} link set $name type can restart-ms ${toString cfg.can.restartMs} || true'", RUN+="${ip} link set $name up"
     '';
 
     systemd.services.vcan0 = lib.mkIf cfg.can.virtual {
