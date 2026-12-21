@@ -179,3 +179,17 @@ func TestModuleSendsFramesAndHandlesStaleSignals(t *testing.T) {
 		t.Fatalf("stale rpm still sent: %s", f)
 	}
 }
+
+func TestEncoderRequiresPeriod(t *testing.T) {
+	_, err := newEncoder(func(v any) error {
+		v.(*struct {
+			CAN        string        `toml:"can"`
+			Definition string        `toml:"definition"`
+			Stale      time.Duration `toml:"stale"`
+		}).Definition = "diy" // input definition: no periods
+		return nil
+	})
+	if err == nil {
+		t.Fatal("encoder accepted a definition without periods")
+	}
+}
