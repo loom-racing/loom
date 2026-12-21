@@ -10,6 +10,8 @@ Status:
   still needs checking on the real cluster.
 - Milestone 3 (CAN controllers, calibration, virtual joystick) is done in software and
   still needs checking with real controllers.
+- Milestone 4 (routing, per-game profiles, config editing with live reload, Nix
+  modules) is done.
 
 ## Using it
 
@@ -29,11 +31,48 @@ session started, runs the game and passes its exit code back. If no daemon is ru
 it starts one for the length of the session. If loom fails for any reason, the game
 still starts.
 
-As a user service: the package ships `lib/systemd/user/loom.service`.
+As a user service: the package ships `lib/systemd/user/loom.service`, or use the Nix
+modules (below).
 
 BeamNG: Options → Other → Protocols → OutGauge, IP `127.0.0.1`, port `4444`.
 
-Config lives in `~/.config/loom/config.toml`. Run `loom default-config` to get a starting point.
+Config lives in `~/.config/loom/config.toml`. Run `loom default-config` to get a starting
+point, or edit it on the Config page: saving validates every module, keeps the previous
+file as `config.toml.bak` and restarts CAN ports and modules in place, without ending
+the game session. (`web.listen` changes need a restart.)
+
+### NixOS / Home Manager
+
+```nix
+# flake inputs: loom.url = "github:loom-racing/loom";
+
+# NixOS: CAN adapter setup, /dev/uinput access, and the daemon as a user service.
+imports = [ inputs.loom.nixosModules.default ];
+services.loom = {
+  enable = true;
+  users = [ "me" ];        # may create virtual joysticks
+  can.virtual = true;      # vcan0 for development
+  # can.bitrate = 500000; userService = true;
+};
+
+# Or only the user service through Home Manager (set userService = false above):
+imports = [ inputs.loom.homeManagerModules.default ];
+services.loom.enable = true;
+# services.loom.settings = { ... };   # Nix-managed config.toml; the Config page goes read-only
+```
+
+## Routing
+
+Routes are derived signals: each publishes `to` from an expression over other signals,
+for example `cluster.speed_kmh = car.speed * 3.6` or `cluster.shift_light = car.rpm > 7000`.
+Expressions support arithmetic, comparisons (1/0), `a ? b : c`, `abs min max round`,
+`clamp(v, lo, hi)` and `map_range(v, in_lo, in_hi, out_lo, out_hi)`. A route can read
+other routes (loops are rejected) and can be smoothed.
+
+Routes live in profiles (`~/.config/loom/profiles/*.toml`, edited on the Routing page).
+The `base` profile always applies. A game profile (`beamng`, `ac`) is added while that
+game's session runs and overrides base routes with the same `to`. Edits apply
+immediately.
 
 ## CAN
 
@@ -44,8 +83,8 @@ interface = "can0"        # or vcan0, or "virtual:dev" (in-process, no setup)
 ```
 
 Interfaces that don't exist yet are retried every second, so the adapter can be plugged
-in at any time. `deploy/nixos/loom-can.nix` creates `vcan0` and sets the adapter's
-bitrate when it's plugged in.
+in at any time. The NixOS module (`services.loom`) creates `vcan0` and sets the
+adapter's bitrate when it's plugged in.
 
 **Cluster.** The `can.encoder` module sends bus signals as periodic frames using a TOML
 frame definition. The RX8 one is built in (`definition = "rx8"`). To adjust scales or
@@ -92,7 +131,7 @@ send frames to your car parts.
   °C, 0..1 for pedals; booleans are 0/1). Modules only publish or subscribe.
 - `internal/module`: the module contract (`Run(ctx, Env)`) and type registry. Built-in
   modules register in `init()`, and the daemon builds them from `[[module]]` config.
-  `Env` gives access to the bus and the shared CAN ports.
+  `Env` gives access to the bus, the shared CAN ports and calibrations.
 - `internal/can`: shared, self-reconnecting CAN ports (SocketCAN and in-process virtual
   buses). `internal/can/codec` holds the frame definitions and the encoder/decoder modules.
 - `internal/workbench`: sniffer, senders, sweeps, marks and recorder.
@@ -100,8 +139,11 @@ send frames to your car parts.
   `input.calibrate` module.
 - `internal/uinput`: virtual input devices via `/dev/uinput` and the
   `uinput.joystick` module.
+- `internal/route`: route expressions (expr-lang), profiles and the router that
+  evaluates them.
 - `internal/daemon`: supervises modules (restarts them with backoff, recovers from
-  panics), tracks game sessions and serves the UI.
+  panics), reloads the config-built runtime (CAN ports, workbench, modules) in place,
+  tracks game sessions and switches route profiles.
 - `internal/ipc`: wrapper ↔ daemon over `$XDG_RUNTIME_DIR/loom.sock`. A session is a
   held-open connection, so a crashed wrapper still ends it.
 - `internal/launcher`: game detection and the child process runner.
