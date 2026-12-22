@@ -128,6 +128,20 @@ Interfaces that don't exist yet are retried every second, so the adapter can be 
 in at any time. The NixOS module (`services.loom`) creates `vcan0` and sets the
 adapter's bitrate when it's plugged in.
 
+With adapters on two buses at different bitrates (the RX8 at 500 kbit/s, the Audi seat
+on 100 kbit/s fault-tolerant comfort CAN), name them by USB serial number so each
+comes up with its own name and bitrate, whatever order they are plugged in:
+
+```nix
+# udevadm info -a /sys/class/net/can0 | grep serial
+services.loom.can.adapters = {
+  rig.serial = "...";                               # can.bitrate (500 kbit/s)
+  seat = { serial = "..."; bitrate = 100000; };
+};
+```
+
+Then use `interface = "rig"` and `interface = "seat"` in the `[[can]]` sections.
+
 **Cluster.** The `can.encoder` module sends bus signals as periodic frames using a TOML
 frame definition. The RX8 one is built in (`definition = "rx8"`). To adjust scales or
 bits, run `loom can-def rx8 > rx8.toml`, edit the file and point `definition` at it.
