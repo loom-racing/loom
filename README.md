@@ -162,8 +162,10 @@ The bus runs at 500 kbit/s and needs a 120 Ω terminator at each end (about 60 �
 CAN-H and CAN-L with the power off).
 
 On the real cluster:
-- RPM, speed and the battery light are driven over CAN and verified. Other lights in
-  the definition are untested.
+- RPM, speed and these lights are driven over CAN and verified: battery, check engine,
+  oil level, coolant level, DSC OFF, ABS, brake, power steering, cruise main and
+  cruise active. Traction control (solid or flashing) only lights while DSC OFF is
+  also set, so loom leaves it off. There is no overheat light.
 - Coolant temperature is calibrated: the needle sits in the middle from 75 to 104 °C.
 - The oil pressure needle only has "L" and "normal", and games don't report oil
   pressure, so it shows normal while the engine runs.

@@ -76,13 +76,14 @@ comment = "PCM: coolant temperature and engine warning lights"
   bit = 6
   comment = "check engine light"
 
+  # Tested on a real cluster: bit 6.1 is the red coolant level light (the
+  # RX8-Dash table lists it as 6.2, which does nothing). There is no overheat
+  # light: the cluster doesn't light one even with the needle pegged.
   [[frame.field]]
-  signal = "car.water_temp"
+  value = 0
   byte = 6
-  bit = 2
-  threshold = 120
-  default = 90
-  comment = "overheating light"
+  bit = 1
+  comment = "coolant level light"
 
   [[frame.field]]
   signal = "car.light.battery"
@@ -123,8 +124,9 @@ comment = "ABS/DSC: brake, ABS, DSC and traction lights"
   signal = "car.light.tc"
   byte = 5
   bit = 5
-  # Flashing traction light (bit 4 = solid). The reference notes it only
-  # works while the DSC OFF flag is set: CALIBRATE.
+  # Flashing traction light (bit 4 = solid). Tested on a real cluster: it
+  # only lights while the DSC OFF bit (3.2) is also set; no other bit in 0x212
+  # enables it. Left without DSC OFF, so in games this light stays off.
   comment = "traction control active (flashing)"
 
 [[frame]]
