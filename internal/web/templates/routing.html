@@ -34,7 +34,9 @@
         <tr>
           <th class="px-3 py-2 font-medium">Output signal</th>
           <th class="px-3 py-2 font-medium">Expression</th>
-          <th class="w-24 px-3 py-2 font-medium">Smoothing</th>
+          <th class="w-24 px-3 py-2 font-medium" title="Exponential smoothing time constant">Smoothing</th>
+          <th class="w-24 px-3 py-2 font-medium" title="Publish a new value only after it has held this long (e.g. shifter switch combinations)">Settle</th>
+          <th class="w-24 px-3 py-2 font-medium" title="Stop publishing when any input is older than this (e.g. a dead controller)">Max age</th>
           <th class="w-40 px-3 py-2 text-right font-medium">Value</th>
           <th class="w-20 px-3 py-2"></th>
         </tr>
@@ -51,6 +53,12 @@
               <template x-if="liveValue(r, i).missing">
                 <span class="mt-1 block text-xs text-zinc-500" x-text="'waiting for ' + liveValue(r, i).missing.join(', ')"></span>
               </template>
+              <template x-if="liveValue(r, i).stale">
+                <span class="mt-1 block text-xs text-amber-300" x-text="'stale: ' + liveValue(r, i).stale.join(', ')"></span>
+              </template>
+              <template x-if="liveValue(r, i).pending !== undefined">
+                <span class="mt-1 block text-xs text-zinc-500" x-text="'settling: ' + fmt(liveValue(r, i).pending)"></span>
+              </template>
               <template x-if="liveValue(r, i).error">
                 <span class="mt-1 block text-xs text-red-400" x-text="liveValue(r, i).error"></span>
               </template>
@@ -58,6 +66,18 @@
             <td class="px-3 py-2 align-top">
               <div class="flex items-center gap-1">
                 <input x-model.number="r.smoothing_ms" @input="edited(i)" type="number" min="0" class="input w-16 text-right">
+                <span class="text-xs text-zinc-500">ms</span>
+              </div>
+            </td>
+            <td class="px-3 py-2 align-top">
+              <div class="flex items-center gap-1">
+                <input x-model.number="r.settle_ms" @input="edited(i)" type="number" min="0" class="input w-16 text-right">
+                <span class="text-xs text-zinc-500">ms</span>
+              </div>
+            </td>
+            <td class="px-3 py-2 align-top">
+              <div class="flex items-center gap-1">
+                <input x-model.number="r.max_age_ms" @input="edited(i)" type="number" min="0" class="input w-16 text-right">
                 <span class="text-xs text-zinc-500">ms</span>
               </div>
             </td>
@@ -92,6 +112,7 @@
       <li>Operators <span class="font-mono">+ - * / % ^ == != &lt; &gt; &amp;&amp; || !</span> and <span class="code">cond ? a : b</span>.</li>
       <li>Functions: <span class="font-mono">abs min max round floor ceil</span>, <span class="code">clamp(v, lo, hi)</span>, <span class="code">map_range(v, in_lo, in_hi, out_lo, out_hi)</span>.</li>
       <li>Routes can read other routes; loops are rejected. A route waits until all its inputs exist.</li>
+      <li><b>Settle</b> publishes a new value only once it has held that long, so a shifter's switch combinations that flash by mid-shift never reach the game. <b>Max age</b> stops a route when any input hasn't updated for that long, so a dead controller isn't kept alive by another one. 0 = off.</li>
     </ul>
   </section>
 </div>

@@ -90,3 +90,17 @@ func TestCalibrateLatency(t *testing.T) {
 		t.Errorf("worst latency %v", worst)
 	}
 }
+
+// A late republish of an old raw value (a route profile reload) does not
+// bring a timed-out axis back.
+func TestCalibrateIgnoresOldValues(t *testing.T) {
+	b, _, cancel := start(t, &Calibrate{Axes: []string{"throttle"}, Timeout: 50 * time.Millisecond})
+	defer cancel()
+	b.Publish(bus.Update{Name: "input.throttle.raw", Value: 800, Time: time.Now().Add(-time.Second)})
+	time.Sleep(30 * time.Millisecond)
+	if u, _ := b.Get("input.throttle"); u.Value != 0 {
+		t.Fatalf("old raw value revived the axis: %v", u.Value)
+	}
+	b.Set("input.throttle.raw", 800)
+	waitFor(t, b, "input.throttle", 0.8)
+}

@@ -39,7 +39,7 @@ function routing(tabs, profiles) {
     async reload() { location.reload(); },
 
     add() {
-      this.profiles[this.tab].push({ to: "", expr: "", smoothing_ms: 0, disabled: false, comment: "" });
+      this.profiles[this.tab].push({ to: "", expr: "", smoothing_ms: 0, settle_ms: 0, max_age_ms: 0, disabled: false, comment: "" });
       this.dirty = true;
     },
     remove(i) {
@@ -66,7 +66,7 @@ function routing(tabs, profiles) {
 
     async save() {
       this.error = "";
-      const body = this.rows.map((r) => ({ ...r, smoothing_ms: Number(r.smoothing_ms) || 0 }));
+      const body = this.rows.map((r) => ({ ...r, smoothing_ms: Number(r.smoothing_ms) || 0, settle_ms: Number(r.settle_ms) || 0, max_age_ms: Number(r.max_age_ms) || 0 }));
       const res = await fetch("/api/routes/" + encodeURIComponent(this.tab), {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
@@ -84,7 +84,11 @@ function routing(tabs, profiles) {
       if (s && s.expr === r.expr && this.isActive(this.tab)) {
         if (s.error) return { error: s.error };
         if (s.missing && s.missing.length) return { missing: s.missing };
-        if (s.value !== null && s.value !== undefined) return { value: s.value, live: true };
+        const extra = {};
+        if (s.stale && s.stale.length) extra.stale = s.stale;
+        if (s.pending !== null && s.pending !== undefined) extra.pending = s.pending;
+        if (s.value !== null && s.value !== undefined) return { value: s.value, live: !extra.stale, ...extra };
+        if (extra.stale) return extra;
       }
       const c = this.checks[i];
       if (!c) return {};

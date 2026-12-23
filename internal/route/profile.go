@@ -21,8 +21,16 @@ type Route struct {
 	To          string  `toml:"to" json:"to"`
 	Expr        string  `toml:"expr" json:"expr"`
 	SmoothingMs float64 `toml:"smoothing_ms,omitempty" json:"smoothing_ms"`
-	Disabled    bool    `toml:"disabled,omitempty" json:"disabled"`
-	Comment     string  `toml:"comment,omitempty" json:"comment"`
+	// SettleMs publishes a new value only once it has held this long, so
+	// combinations that pass through briefly (switches mid-shift) are
+	// never published. The previous value is not refreshed meanwhile.
+	SettleMs float64 `toml:"settle_ms,omitempty" json:"settle_ms"`
+	// MaxAgeMs treats an input that hasn't updated for this long as
+	// missing: the route stops publishing, so a dead controller can't be
+	// kept looking alive by its other inputs.
+	MaxAgeMs float64 `toml:"max_age_ms,omitempty" json:"max_age_ms"`
+	Disabled bool    `toml:"disabled,omitempty" json:"disabled"`
+	Comment  string  `toml:"comment,omitempty" json:"comment"`
 }
 
 // BaseProfile applies to every session; game profiles (named after the
@@ -37,6 +45,12 @@ func (r Route) validate() error {
 	}
 	if r.SmoothingMs < 0 || r.SmoothingMs > 10000 {
 		return errors.New("smoothing must be 0..10000 ms")
+	}
+	if r.SettleMs < 0 || r.SettleMs > 10000 {
+		return errors.New("settle time must be 0..10000 ms")
+	}
+	if r.MaxAgeMs < 0 || r.MaxAgeMs > 600000 {
+		return errors.New("max age must be 0..600000 ms")
 	}
 	_, err := Compile(r.Expr)
 	return err

@@ -28,6 +28,8 @@ func TestCompileAndEval(t *testing.T) {
 		{"map_range(car.rpm, 6000, 8000, 0, 1)", []string{"car.rpm"}, []float64{7000}, 0.5},
 		{"car.light.abs == 1 || car.light.tc == 1 ? 1 : 0", []string{"car.light.abs", "car.light.tc"}, []float64{0, 1}, 1},
 		{"max(a.b, c.d)", []string{"a.b", "c.d"}, []float64{3, 4}, 4},
+		// The README's shifter example.
+		{"shifter.digital == 5 ? 1 : shifter.digital == 6 ? 2 : shifter.digital == 9 ? -1 : 0", []string{"shifter.digital"}, []float64{6}, 2},
 		{"42", nil, nil, 42},
 	}
 	for _, c := range cases {
@@ -193,5 +195,115 @@ func TestRouterReportsMissingInputs(t *testing.T) {
 	}
 	if _, ok := b.Get("x.y"); ok {
 		t.Fatal("route with missing input published")
+	}
+}
+
+func startRouter(t *testing.T, routes ...Route) (*bus.Bus, *Router) {
+	t.Helper()
+	p, _ := OpenProfiles("")
+	if err := p.Set(BaseProfile, routes); err != nil {
+		t.Fatal(err)
+	}
+	b := bus.New()
+	r := NewRouter(b, p, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go r.Run(ctx)
+	return b, r
+}
+
+func waitValue(t *testing.T, b *bus.Bus, name string, want float64) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for {
+		if u, ok := b.Get(name); ok && u.Value == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			u, _ := b.Get(name)
+			t.Fatalf("%s = %v, want %v", name, u.Value, want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// A shifter whose switch combination passes through another gear mid-shift
+// publishes only the gear that holds.
+func TestRouterSettle(t *testing.T) {
+	b, r := startRouter(t, Route{To: "shifter.gear", Expr: "board.digital", SettleMs: 60})
+	b.Set("board.digital", 1)
+	waitValue(t, b, "shifter.gear", 1) // first value after settling, without new input
+
+	seen := b.Subscribe(16, "shifter.gear")
+	defer seen.Close()
+	b.Set("board.digital", 3) // passes through 3 for 20 ms
+	time.Sleep(20 * time.Millisecond)
+	if st := r.Status(); st[0].Pending == nil || *st[0].Pending != 3 {
+		t.Errorf("pending %+v", st[0].Pending)
+	}
+	b.Set("board.digital", 2)
+	start := time.Now()
+	waitValue(t, b, "shifter.gear", 2)
+	if d := time.Since(start); d < 50*time.Millisecond {
+		t.Errorf("published after %v, before settling", d)
+	}
+	for {
+		select {
+		case batch := <-seen.C:
+			for _, u := range batch {
+				if u.Value == 3 {
+					t.Fatal("transient gear 3 published")
+				}
+			}
+			continue
+		default:
+		}
+		break
+	}
+
+	// Back to the published value: no wait.
+	b.Set("board.digital", 5)
+	b.Set("board.digital", 2)
+	if u, _ := b.Get("shifter.gear"); u.Value != 2 {
+		t.Fatalf("gear %v", u.Value)
+	}
+}
+
+// A route mixing a dead and a live controller stops publishing once the dead
+// one's input is older than max_age_ms.
+func TestRouterMaxAge(t *testing.T) {
+	b, r := startRouter(t, Route{To: "out.sum", Expr: "a.x + b.x", MaxAgeMs: 50})
+	b.Set("a.x", 1)
+	b.Set("b.x", 2)
+	waitValue(t, b, "out.sum", 3)
+	time.Sleep(70 * time.Millisecond) // a.x goes stale
+	if st := r.Status(); len(st[0].Stale) != 2 {
+		t.Fatalf("status before any new input: stale %v", st[0].Stale) // no evaluation needed
+	}
+	b.Set("b.x", 5)
+	time.Sleep(20 * time.Millisecond)
+	if u, _ := b.Get("out.sum"); u.Value != 3 {
+		t.Fatalf("published %v from a stale input", u.Value)
+	}
+	st := r.Status()
+	if !slices.Equal(st[0].Stale, []string{"a.x"}) {
+		t.Fatalf("stale %v", st[0].Stale)
+	}
+	b.Set("a.x", 10)
+	waitValue(t, b, "out.sum", 15)
+}
+
+// Reloading the profile recomputes from stored values; the outputs keep
+// their inputs' age instead of looking fresh.
+func TestRouterReloadKeepsInputAge(t *testing.T) {
+	b, r := startRouter(t, Route{To: "out.x", Expr: "dead.x * 2"})
+	b.Set("dead.x", 4)
+	waitValue(t, b, "out.x", 8)
+	old, _ := b.Get("dead.x")
+	time.Sleep(30 * time.Millisecond)
+	r.SetGame("beamng")
+	time.Sleep(30 * time.Millisecond)
+	if u, _ := b.Get("out.x"); !u.Time.Equal(old.Time) {
+		t.Fatalf("reloaded output stamped %v, input %v", u.Time, old.Time)
 	}
 }

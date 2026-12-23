@@ -94,6 +94,11 @@ func (c *Calibrate) Run(ctx context.Context, env module.Env) error {
 				if st == nil {
 					continue
 				}
+				// A stored value republished late (a route profile
+				// reload keeps its input's time) must not revive an axis.
+				if c.Timeout > 0 && time.Since(u.Time) > c.Timeout {
+					continue
+				}
 				st.raw, st.hasRaw, st.rawTime = u.Value, true, u.Time
 				if st.failsafe {
 					st.failsafe = false

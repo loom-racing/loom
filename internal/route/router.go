@@ -18,17 +18,29 @@ type Status struct {
 	Value   *float64 `json:"value"`
 	Error   string   `json:"error"`
 	Missing []string `json:"missing"` // inputs that don't exist yet
+	Stale   []string `json:"stale"`   // inputs older than max_age_ms
+	Pending *float64 `json:"pending"` // new value waiting for settle_ms
 }
 
 type live struct {
 	route    Route
 	compiled *Compiled
-	value    float64
+	value    float64 // last published value
 	hasValue bool
 	lastTime time.Time
 	err      string
 	missing  []string
+	stale    []string
+
+	// settle_ms: the candidate value, since when it has held, and when it
+	// will have settled (zero when nothing is waiting).
+	cand      float64
+	candSince time.Time
+	hasCand   bool
+	due       time.Time
 }
+
+func ms(v float64) time.Duration { return time.Duration(v * float64(time.Millisecond)) }
 
 // Router evaluates the active profile's routes whenever an input changes
 // and publishes the results. It is a core service: profiles and the game
@@ -72,15 +84,29 @@ func (r *Router) Game() string {
 func (r *Router) Status() []Status {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	now := time.Now()
 	out := make([]Status, 0, len(r.routes))
 	for _, l := range r.routes {
-		s := Status{Route: l.route, Error: l.err, Missing: l.missing}
+		s := Status{Route: l.route, Error: l.err, Missing: l.missing, Stale: l.stale}
 		if l.compiled != nil {
 			s.Deps = l.compiled.Deps
+			// A dead input triggers no evaluation, so check ages now.
+			if l.route.MaxAgeMs > 0 && len(l.missing) == 0 {
+				s.Stale = nil
+				for _, d := range l.compiled.Deps {
+					if u, ok := r.bus.Get(d); ok && now.Sub(u.Time) > ms(l.route.MaxAgeMs) {
+						s.Stale = append(s.Stale, d)
+					}
+				}
+			}
 		}
 		if l.hasValue {
 			v := l.value
 			s.Value = &v
+		}
+		if !l.due.IsZero() {
+			v := l.cand
+			s.Pending = &v
 		}
 		out = append(out, s)
 	}
@@ -91,10 +117,18 @@ func (r *Router) Status() []Status {
 // Run evaluates routes until ctx is cancelled.
 func (r *Router) Run(ctx context.Context) {
 	changed := r.profiles.Watch()
+	settle := time.NewTimer(time.Hour)
+	defer settle.Stop()
 	for {
 		sub := r.load()
 		reload := false
 		for !reload {
+			// Wake for the next route waiting on settle_ms, if any.
+			var settleC <-chan time.Time
+			if due := r.nextDue(); !due.IsZero() {
+				settle.Reset(time.Until(due))
+				settleC = settle.C
+			}
 			var batch []bus.Update
 			var subC <-chan []bus.Update
 			if sub != nil {
@@ -112,6 +146,14 @@ func (r *Router) Run(ctx context.Context) {
 				reload = true
 			case batch = <-subC:
 				r.onUpdates(batch)
+			case <-settleC:
+				r.onDue(time.Now())
+			}
+			if !settle.Stop() {
+				select {
+				case <-settle.C:
+				default:
+				}
 			}
 		}
 		if sub != nil {
@@ -173,7 +215,7 @@ func (r *Router) load() *bus.Sub {
 		}
 		sub = r.bus.Subscribe(1024, names...)
 	}
-	r.evaluate(routes, time.Now())
+	r.evaluate(routes, time.Now(), true)
 	return sub
 }
 
@@ -218,7 +260,37 @@ func (r *Router) onUpdates(batch []bus.Update) {
 			hit[l] = true
 		}
 	}
-	// Evaluate the hit routes and everything downstream of them, in order.
+	r.evaluateFrom(hit)
+}
+
+// onDue re-evaluates the routes whose settle time has passed.
+func (r *Router) onDue(now time.Time) {
+	r.mu.Lock()
+	hit := map[*live]bool{}
+	for _, l := range r.routes {
+		if !l.due.IsZero() && !l.due.After(now) {
+			hit[l] = true
+		}
+	}
+	r.evaluateFrom(hit)
+}
+
+// nextDue returns the earliest settle deadline (zero if none).
+func (r *Router) nextDue() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var next time.Time
+	for _, l := range r.routes {
+		if !l.due.IsZero() && (next.IsZero() || l.due.Before(next)) {
+			next = l.due
+		}
+	}
+	return next
+}
+
+// evaluateFrom evaluates the hit routes and everything downstream of them,
+// in order. Called with r.mu held; releases it.
+func (r *Router) evaluateFrom(hit map[*live]bool) {
 	var todo []*live
 	for _, l := range r.routes {
 		if hit[l] {
@@ -229,36 +301,51 @@ func (r *Router) onUpdates(batch []bus.Update) {
 		}
 	}
 	r.mu.Unlock()
-	r.evaluate(todo, time.Now())
+	r.evaluate(todo, time.Now(), false)
 }
 
 // evaluate computes routes (given in dependency order) and publishes their
 // outputs. Outputs computed earlier in the same pass are visible to later
 // routes immediately.
-func (r *Router) evaluate(routes []*live, now time.Time) {
+//
+// reload is the first pass after loading a profile: everything is computed
+// from stored values, so outputs are stamped with their newest input's time
+// instead of now. A route whose inputs all went quiet then stays stale
+// downstream, instead of a profile or game switch reviving a dead
+// controller's last value.
+func (r *Router) evaluate(routes []*live, now time.Time, reload bool) {
 	var out []bus.Update
-	fresh := map[string]float64{}
+	fresh := map[string]bus.Update{}
 	r.mu.Lock()
 	for _, l := range routes {
 		if l.compiled == nil {
 			continue
 		}
+		l.due = time.Time{}
 		vals := make([]float64, len(l.compiled.Deps))
 		l.missing = l.missing[:0]
+		l.stale = l.stale[:0]
+		var newest time.Time
 		for i, d := range l.compiled.Deps {
-			if v, ok := fresh[d]; ok {
-				vals[i] = v
-				continue
+			u, ok := fresh[d]
+			if !ok {
+				u, ok = r.bus.Get(d)
 			}
-			u, ok := r.bus.Get(d)
 			if !ok {
 				l.missing = append(l.missing, d)
 				continue
 			}
+			if l.route.MaxAgeMs > 0 && now.Sub(u.Time) > ms(l.route.MaxAgeMs) {
+				l.stale = append(l.stale, d)
+				continue
+			}
 			vals[i] = u.Value
+			if u.Time.After(newest) {
+				newest = u.Time
+			}
 		}
-		if len(l.missing) > 0 {
-			continue // wait until every input exists
+		if len(l.missing) > 0 || len(l.stale) > 0 {
+			continue // wait until every input exists and is recent
 		}
 		v, err := l.compiled.Eval(vals)
 		if err != nil {
@@ -271,10 +358,35 @@ func (r *Router) evaluate(routes []*live, now time.Time) {
 			alpha := 1 - math.Exp(-dt/(l.route.SmoothingMs/1000))
 			v = l.value + alpha*(v-l.value)
 		}
+		if l.route.SettleMs > 0 && !l.settled(v, now) {
+			continue // the previous value stays on the bus, unrefreshed
+		}
 		l.value, l.hasValue, l.lastTime = v, true, now
-		fresh[l.route.To] = v
-		out = append(out, bus.Update{Name: l.route.To, Value: v, Time: now})
+		stamp := now
+		if reload && !newest.IsZero() {
+			stamp = newest
+		}
+		u := bus.Update{Name: l.route.To, Value: v, Time: stamp}
+		fresh[l.route.To] = u
+		out = append(out, u)
 	}
 	r.mu.Unlock()
 	r.bus.Publish(out...)
+}
+
+// settled reports whether v may be published under settle_ms: it equals
+// the published value, or has held for the settle time. Otherwise it
+// records when v will have settled.
+func (l *live) settled(v float64, now time.Time) bool {
+	if !l.hasCand || v != l.cand {
+		l.cand, l.candSince, l.hasCand = v, now, true
+	}
+	if l.hasValue && v == l.value {
+		return true
+	}
+	if due := l.candSince.Add(ms(l.route.SettleMs)); now.Before(due) {
+		l.due = due
+		return false
+	}
+	return true
 }
