@@ -29,27 +29,37 @@ func decoded(t *testing.T, f *FrameDef, frame string) map[string]float64 {
 	return out
 }
 
-func TestDIYDefinitionDecodes(t *testing.T) {
-	d, err := LoadDefinition("diy")
-	if err != nil {
+func TestBoardDefinitionDecodes(t *testing.T) {
+	d := BoardDefinition(3, "pedals", 100*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond)
+	if err := d.validate(); err != nil {
 		t.Fatal(err)
 	}
-	got := decoded(t, frameByID(t, d, 0x080), "080#FF0F00080100")
-	if got["input.throttle.raw"] != 4095 || got["input.brake.raw"] != 2048 ||
-		got["input.clutch.raw"] != 1 || got["input.pedals.online"] != 1 {
-		t.Fatalf("pedals %v", got)
+	// Digital inputs 0, 2 and 9 pressed.
+	got := decoded(t, frameByID(t, d, 0x083), "083#0502")
+	if got["pedals.digital0"] != 1 || got["pedals.digital1"] != 0 || got["pedals.digital2"] != 1 ||
+		got["pedals.digital9"] != 1 || got["pedals.digital"] != 0x205 || got["pedals.online"] != 1 {
+		t.Fatalf("digital %v", got)
 	}
-	got = decoded(t, frameByID(t, d, 0x082), "082#FF02")
-	if got["input.shifter.gear"] != -1 || got["input.shifter.up"] != 0 || got["input.shifter.down"] != 1 {
-		t.Fatalf("shifter %v", got)
+	got = decoded(t, frameByID(t, d, 0x093), "093#FF0FFFFF00800100")
+	if got["pedals.analog0"] != 4095 || got["pedals.analog1"] != -1 ||
+		got["pedals.analog2"] != -32768 || got["pedals.analog3"] != 1 {
+		t.Fatalf("analog 0-3 %v", got)
 	}
-	got = decoded(t, frameByID(t, d, 0x082), "082#0601")
-	if got["input.shifter.gear"] != 6 || got["input.shifter.up"] != 1 {
-		t.Fatalf("shifter %v", got)
+	if _, ok := got["pedals.online"]; ok {
+		t.Fatal("analog frame sets online; only the digital heartbeat should")
 	}
-	short, _ := can.ParseFrame("080#FF0F")
-	if _, ok := frameByID(t, d, 0x080).Decode(short, time.Now()); ok {
-		t.Fatal("truncated pedal frame accepted")
+	got = decoded(t, frameByID(t, d, 0x0A3), "0A3#0100020003000400")
+	if got["pedals.analog4"] != 1 || got["pedals.analog7"] != 4 {
+		t.Fatalf("analog 4-7 %v", got)
+	}
+	short, _ := can.ParseFrame("093#FF0F")
+	if _, ok := frameByID(t, d, 0x093).Decode(short, time.Now()); ok {
+		t.Fatal("truncated analog frame accepted")
+	}
+
+	out := frameByID(t, d, 0x0C3).Encode(values(map[string]float64{"pedals.output0": 1, "pedals.output9": 1, "pedals.output3": 0.2}))
+	if out.String() != "0C3#0102000000000000" {
+		t.Fatalf("outputs %s", out)
 	}
 }
 
@@ -108,9 +118,9 @@ func TestDecoderModuleOnlineTimeout(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	def, _ := LoadDefinition("diy")
+	def := BoardDefinition(0, "pedals", 50*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond)
 	b := bus.New()
-	sub := b.Subscribe(64, "input.throttle.raw", "input.pedals.online")
+	sub := b.Subscribe(64, "pedals.analog0", "pedals.online")
 	defer sub.Close()
 	go (&Decoder{Port: "rig", Def: def}).Run(ctx, module.Env{Bus: b, Log: log, CAN: hub})
 
@@ -130,10 +140,13 @@ func TestDecoderModuleOnlineTimeout(t *testing.T) {
 			}
 		}
 	}
-	wait("input.pedals.online", 0)
-	fr, _ := can.ParseFrame("080#341200000000")
+	wait("pedals.online", 0)
+	fr, _ := can.ParseFrame("080#0100")
 	sim.Send(fr)
-	wait("input.throttle.raw", 0x1234)
-	wait("input.pedals.online", 1)
-	wait("input.pedals.online", 0) // no more frames: times out after 50 ms
+	fr, _ = can.ParseFrame("090#3412000000000000")
+	sim.Send(fr)
+	wait("pedals.analog0", 0x1234)
+	wait("pedals.digital0", 1)
+	wait("pedals.online", 1)
+	wait("pedals.online", 0) // no more frames: times out after 50 ms
 }

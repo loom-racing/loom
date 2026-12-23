@@ -68,7 +68,17 @@ Routes are derived signals: each publishes `to` from an expression over other si
 for example `cluster.speed_kmh = car.speed * 3.6` or `cluster.shift_light = car.rpm > 7000`.
 Expressions support arithmetic, comparisons (1/0), `a ? b : c`, `abs min max round`,
 `clamp(v, lo, hi)` and `map_range(v, in_lo, in_hi, out_lo, out_hi)`. A route can read
-other routes (loops are rejected) and can be smoothed.
+other routes (loops are rejected) and can be smoothed. Two more options per route:
+
+- **Settle** (`settle_ms`): a new value is published only once it has held this long.
+  For switch combinations that pass through other values mid-change, like a shifter
+  whose cams briefly show another gear's pattern. Smoothing would average them instead.
+- **Max age** (`max_age_ms`): the route stops publishing while any input is older than
+  this, so a route mixing two controllers can't keep a dead one's last value alive. Its
+  output then goes quiet and the calibration and joystick timeouts take over.
+
+When a profile reloads (an edit, or a game starting or stopping), outputs keep their
+inputs' age, so a reload can't revive a dead controller either.
 
 Routes live in profiles (`~/.config/loom/profiles/*.toml`, edited on the Routing page).
 The `base` profile always applies. A game profile (`beamng`, `ac`) is added while that
@@ -208,12 +218,52 @@ CANable 2.0 on canable.io hides bus errors.
 
 ## Controllers
 
-DIY pedals, shifter and handbrake: CAN frames → `can.decoder` → `input.<axis>.raw` →
+DIY controller boards (pedals, shifter, handbrake, button boxes): board frames →
+`diy.board` → generic inputs (`pedals.analog0`) → routes (`input.throttle.raw`) →
 `input.calibrate` → `input.<axis>` (0..1) → `uinput.joystick` → games.
 
-- **Protocol.** `loom can-def diy` prints the suggested firmware format: raw readings,
-  little-endian, low IDs (0x080–0x082), fixed send rates. Any other layout works with
-  your own definition file.
+**Board protocol.** Up to 16 boards, each with a number `n` (0–15) set in its firmware.
+500 kbit/s, 11-bit IDs, little-endian:
+
+| ID | Direction | Bytes | Content | Rate |
+|---|---|---|---|---|
+| 0x080+n | board → loom | 2 | digital inputs 0–15: input i = bit i%8 of byte i/8 | on change + 50 Hz (heartbeat) |
+| 0x090+n | board → loom | 8 | analog 0–3, signed 16-bit | 100–250 Hz |
+| 0x0A0+n | board → loom | 8 | analog 4–7, signed 16-bit | 100–250 Hz |
+| 0x0C0+n | loom → board | 8 | outputs 0–15 in bytes 0–1 (same bit order), rest 0 | 20 Hz |
+
+A board skips analog frames it has no sensors for, and stops one when a sensor fails.
+It turns its outputs off after 500 ms without an output frame. At 250 Hz a board uses
+about 14% of a 500 kbit/s bus, so 3–4 boards share one bus comfortably next to the RX8
+cluster. A board on USB shows up as its own gs_usb CAN adapter; give it its own `[[can]]`
+port.
+
+**In loom**, one `diy.board` module per board:
+
+```toml
+[[module]]
+type = "diy.board"
+name = "pedals"
+[module.options]
+number = 0             # set in the board's firmware
+name = "pedals"        # signal prefix
+can = "rig"
+# digital_timeout = "100ms", analog_timeout = "50ms", outputs = true,
+# output_period = "50ms", stale = "1s" (an output signal older than this is sent as off)
+```
+
+It publishes `pedals.analog0`–`7`, `pedals.digital0`–`15`, `pedals.digital` (all sixteen
+as one integer) and `pedals.online` (1 while the digital heartbeat arrives), and sends
+`pedals.output0`–`15`. Routes give them meaning, for example:
+
+| Route | Expression | Options |
+|---|---|---|
+| `input.throttle.raw` | `pedals.analog0` | max age 100 ms |
+| `input.shifter.gear` | `shifter.digital == 5 ? 1 : shifter.digital == 6 ? 2 : shifter.digital == 9 ? -1 : 0` | settle 30 ms |
+| `shifter.output0` | `car.light.shift` | |
+
+Any other frame layout still works with `can.decoder` and your own definition file.
+
 - **Calibration** (Calibration page): learn range, invert, deadzones, response curve
   and smoothing. Changes apply live and are saved to `~/.config/loom/calibration.toml`.
 - **Fail-safe.** An axis whose raw value stops updating for 100 ms drops to 0. The

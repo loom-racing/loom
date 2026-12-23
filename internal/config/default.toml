@@ -32,15 +32,30 @@ can = "rig"
 definition = "rx8"
 stale = "1s"
 
-# DIY controllers on the rig bus. "diy" is loom's suggested protocol
-# (`loom can-def diy`); point definition at your own file if your firmware
-# uses a different layout.
+# DIY controller boards (loom board protocol, see the README). Each board has
+# a number set in its firmware and publishes generic inputs under its name:
+# <name>.analog0..7, <name>.digital0..15, <name>.digital (all sixteen as one
+# integer) and <name>.online; loom sends it <name>.output0..15. Routes give
+# them meaning, e.g. on the Routing page:
+#   input.throttle.raw = pedals.analog0          (max age 100 ms)
+#   input.shifter.gear = gear lookup on shifter.digital  (settle 30 ms)
+# can is the port the board is on: a board on USB is its own CAN adapter, so
+# give it its own [[can]] port.
 [[module]]
-type = "can.decoder"
-name = "controllers"
+type = "diy.board"
+name = "pedals"
 [module.options]
+number = 0
+name = "pedals"
 can = "rig"
-definition = "diy"
+
+[[module]]
+type = "diy.board"
+name = "shifter"
+[module.options]
+number = 1
+name = "shifter"
+can = "rig"
 
 # Calibration: input.<axis>.raw -> input.<axis> (0..1), tuned on the
 # Calibration page. Axes fall back to 0 if their raw value stops updating.

@@ -1,9 +1,10 @@
 // Package codec maps between bus signals and CAN frames using TOML frame
 // definitions, a small cousin of DBC. One definition describes the layout;
 // the can.encoder module uses it to send frames (instrument clusters, car
-// modules) and can.decoder to read them (DIY pedals, shifter, handbrake).
+// modules) and can.decoder to read them (third-party controllers). The
+// diy.board module builds the loom DIY board layout in code (board.go).
 //
-// Definition format (see defs/rx8.toml and defs/diy.toml):
+// Definition format (see defs/rx8.toml):
 //
 //	[[frame]]
 //	id = 0x201

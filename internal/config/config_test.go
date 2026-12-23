@@ -7,7 +7,7 @@ func TestDefaultConfigParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Web.Listen != "127.0.0.1:8420" || len(c.Modules) != 5 || len(c.CAN) != 1 {
+	if c.Web.Listen != "127.0.0.1:8420" || len(c.Modules) != 6 || len(c.CAN) != 1 {
 		t.Fatalf("unexpected default config: %+v", c)
 	}
 	var opts struct{ Listen string }
@@ -66,7 +66,7 @@ func TestDefaultModulesDecode(t *testing.T) {
 		Axis   []map[string]any `toml:"axis"`
 		Button []map[string]any `toml:"button"`
 	}
-	if err := c.DecodeOptions(c.Modules[4], &j); err != nil {
+	if err := c.DecodeOptions(c.Modules[5], &j); err != nil {
 		t.Fatal(err)
 	}
 	if len(j.Axis) != 4 || len(j.Button) != 11 {

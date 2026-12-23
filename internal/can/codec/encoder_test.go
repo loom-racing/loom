@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -181,12 +183,14 @@ func TestModuleSendsFramesAndHandlesStaleSignals(t *testing.T) {
 }
 
 func TestEncoderRequiresPeriod(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "in.toml")
+	os.WriteFile(path, []byte("[[frame]]\nid = 0x80\nlength = 1\n  [[frame.field]]\n  signal = \"a.b\"\n  byte = 0\n  bits = 8\n"), 0o644)
 	_, err := newEncoder(func(v any) error {
 		v.(*struct {
 			CAN        string        `toml:"can"`
 			Definition string        `toml:"definition"`
 			Stale      time.Duration `toml:"stale"`
-		}).Definition = "diy" // input definition: no periods
+		}).Definition = path // input definition: no periods
 		return nil
 	})
 	if err == nil {

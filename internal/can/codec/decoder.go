@@ -12,7 +12,7 @@ import (
 func init() {
 	module.Register(module.Type{
 		Name:        "can.decoder",
-		Description: "Publish signals from received CAN frames (DIY pedals, shifter, handbrake)",
+		Description: "Publish signals from received CAN frames (any frame definition)",
 		New:         newDecoder,
 	})
 }
