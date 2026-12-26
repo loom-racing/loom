@@ -334,3 +334,8 @@ LOOM_TEST_UINPUT=1 go test ./internal/uinput   # creates a real virtual joystick
 go generate ./internal/web      # rebuild static/app.css after template changes
 go run ./cmd/outgauge-sim       # fake BeamNG telemetry, no game needed
 ```
+
+## Licence
+
+[MIT](LICENSE). The bundled Alpine.js and htmx have their own, in
+[`internal/web/static/vendor/LICENSES.txt`](internal/web/static/vendor/LICENSES.txt).
