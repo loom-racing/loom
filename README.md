@@ -335,6 +335,10 @@ go generate ./internal/web      # rebuild static/app.css after template changes
 go run ./cmd/outgauge-sim       # fake BeamNG telemetry, no game needed
 ```
 
+## Contributing
+
+Pull requests are closed. For bugs and ideas, please [open an issue](https://github.com/loom-racing/loom/issues).
+
 ## Licence
 
 [MIT](LICENSE). The bundled Alpine.js and htmx have their own, in
