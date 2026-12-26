@@ -42,7 +42,7 @@ var funcs = template.FuncMap{
 // Handler builds the UI for a daemon.
 func Handler(d *daemon.Daemon) http.Handler {
 	s := &Server{d: d, pages: map[string]*template.Template{}}
-	for _, page := range []string{"dashboard", "signals", "can", "calibration", "routing", "config"} {
+	for _, page := range []string{"dashboard", "signals", "can", "calibration", "routing", "config", "module"} {
 		s.pages[page] = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS,
 			"templates/layout.html", "templates/partials.html", "templates/"+page+".html"))
 	}
@@ -72,6 +72,7 @@ func Handler(d *daemon.Daemon) http.Handler {
 	s.calibRoutes(mux)
 	s.routeRoutes(mux)
 	s.configRoutes(mux)
+	s.moduleRoutes(mux)
 	return localOnly(http.NewCrossOriginProtection().Handler(mux))
 }
 
@@ -81,7 +82,8 @@ func (s *Server) dashboardData() map[string]any {
 	}
 }
 
-func (s *Server) render(w http.ResponseWriter, page string, data any) {
+func (s *Server) render(w http.ResponseWriter, page string, data map[string]any) {
+	data["Devices"] = s.devices()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.pages[page].ExecuteTemplate(w, "layout", data); err != nil {
 		s.d.Log.Error("render", "page", page, "err", err)

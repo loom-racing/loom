@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -60,7 +62,10 @@ func (m *remote) Run(ctx context.Context, env module.Env) error {
 	if err != nil {
 		return err
 	}
+	s := &session{env: env, subs: map[uint32]chan struct{}{}}
+	defer s.removeSocket() // after Kill
 	defer client.Kill()
+	defer s.closeAll()
 
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -68,10 +73,9 @@ func (m *remote) Run(ctx context.Context, env module.Env) error {
 	if err != nil {
 		return err
 	}
-	s := &session{env: env, stream: stream, subs: map[uint32]chan struct{}{}}
-	defer s.closeAll()
+	s.stream = stream
 	if err := s.send(&pb.HostMessage{Msg: &pb.HostMessage_Start{Start: &pb.Start{
-		Type: m.typ, Name: env.Name, OptionsToml: m.options,
+		Type: m.typ, Name: env.Name, OptionsToml: m.options, Pages: env.ServePage != nil,
 	}}}); err != nil {
 		return err
 	}
@@ -106,6 +110,7 @@ type session struct {
 	mu     sync.Mutex
 	subs   map[uint32]chan struct{} // subscription id -> stop
 	wg     sync.WaitGroup
+	socket string // page socket, only used by the receive loop
 }
 
 func (s *session) send(m *pb.HostMessage) error {
@@ -178,6 +183,9 @@ func (s *session) handle(ctx context.Context, msg *pb.ModuleMessage) {
 	case *pb.ModuleMessage_Unsubscribe:
 		s.unsubscribe(x.Unsubscribe.Sub)
 
+	case *pb.ModuleMessage_ServePage:
+		s.reply(x.ServePage.Request, s.servePage(x.ServePage))
+
 	case *pb.ModuleMessage_Log:
 		attrs := make([]any, 0, len(x.Log.Attrs))
 		for _, a := range x.Log.Attrs {
@@ -187,6 +195,32 @@ func (s *session) handle(ctx context.Context, msg *pb.ModuleMessage) {
 			attrs = attrs[:len(attrs)-1]
 		}
 		s.env.Log.Log(ctx, slog.Level(x.Log.Level), x.Log.Msg, attrs...)
+	}
+}
+
+func (s *session) servePage(p *pb.ServePage) error {
+	switch {
+	case s.env.ServePage == nil:
+		return errors.New("pages are not available")
+	case s.socket != "":
+		return errors.New("the module already has a page")
+	case p.Title == "" || !filepath.IsAbs(p.Socket):
+		return errors.New("a page needs a title and an absolute socket path")
+	}
+	s.socket = p.Socket
+	s.env.ServePage(p.Title, p.Socket)
+	return nil
+}
+
+// removeSocket cleans up after a plugin that was killed or crashed. It only
+// removes the socket and its directory if that is then empty.
+func (s *session) removeSocket() {
+	if s.socket == "" {
+		return
+	}
+	if fi, err := os.Lstat(s.socket); err == nil && fi.Mode()&os.ModeSocket != 0 {
+		os.Remove(s.socket)
+		os.Remove(filepath.Dir(s.socket))
 	}
 }
 

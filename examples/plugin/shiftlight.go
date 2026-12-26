@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/loom-racing/loom/sdk"
@@ -55,7 +56,20 @@ func (s *shiftLight) Run(ctx context.Context, h sdk.Host) error {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 
-	on := false
+	// The page runs on other goroutines, so it shares atomics with this loop.
+	var on, test atomic.Bool
+	if err := h.ServePage(page(&on, &test)); err != nil {
+		h.Log().Warn("no page", "err", err) // e.g. an older loom; the light still works
+	}
+
+	rpm := 0.0
+	update := func() {
+		if now := test.Load() || rpm >= s.opts.Threshold; now != on.Load() {
+			on.Store(now)
+			h.Set(s.opts.Output, b2f(now))
+			s.sendCAN(h, now)
+		}
+	}
 	h.Set(s.opts.Output, 0)
 	h.Log().Info("shift light ready", "threshold", s.opts.Threshold, "can", s.opts.Port != "")
 	for {
@@ -66,12 +80,8 @@ func (s *shiftLight) Run(ctx context.Context, h sdk.Host) error {
 			if !ok {
 				return nil
 			}
-			rpm := batch[len(batch)-1].Value
-			if now := rpm >= s.opts.Threshold; now != on {
-				on = now
-				h.Set(s.opts.Output, b2f(on))
-				s.sendCAN(h, on)
-			}
+			rpm = batch[len(batch)-1].Value
+			update()
 		case frames := <-buttons:
 			for _, f := range frames {
 				if len(f.Data) > 0 {
@@ -79,7 +89,8 @@ func (s *shiftLight) Run(ctx context.Context, h sdk.Host) error {
 				}
 			}
 		case <-tick.C:
-			s.sendCAN(h, on)
+			update() // the page's test button
+			s.sendCAN(h, on.Load())
 		}
 	}
 }

@@ -1,0 +1,11 @@
+<div x-data="{ on: false, test: false,
+               async poll() { Object.assign(this, await (await fetch('state')).json()) },
+               async toggle() { await fetch('test?on=' + (this.test ? 0 : 1), { method: 'POST' }); this.poll() } }"
+     x-init="poll(); setInterval(() => poll(), 200)">
+  <h1 class="page-title">Shift light</h1>
+  <div class="card">
+    <h2 class="card-title">Light</h2>
+    <p>The light is <span class="code" x-text="on ? 'on' : 'off'">off</span></p>
+    <button class="btn btn-primary" @click="toggle()" x-text="test ? 'Stop test' : 'Test'"></button>
+  </div>
+</div>

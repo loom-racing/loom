@@ -1,0 +1,21 @@
+{{define "content"}}
+{{- if .Content}}{{.Content}}{{else}}
+<div class="space-y-6">
+  <h1 class="page-title">{{.Title}}</h1>
+  <div class="card space-y-2">
+    <p class="text-zinc-200">{{.Message}}</p>
+    {{with .LastErr}}<p class="font-mono text-sm text-red-400">{{.}}</p>{{end}}
+    {{if .Retry}}<p class="text-sm text-zinc-500">This page opens by itself once it's ready.</p>{{end}}
+  </div>
+</div>
+{{if .Retry}}<script>
+  // HEAD reaches the module's page; the marker header means it isn't up yet.
+  setInterval(async () => {
+    try {
+      const r = await fetch(location.href, { method: "HEAD", cache: "no-store" });
+      if (!r.headers.has("Loom-Page-Unavailable")) location.reload();
+    } catch { /* loom itself is restarting */ }
+  }, 1000);
+</script>{{end}}
+{{- end}}
+{{end}}

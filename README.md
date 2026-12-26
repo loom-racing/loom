@@ -115,7 +115,26 @@ func (s *seat) Run(ctx context.Context, h sdk.Host) error {
 }
 ```
 
-- `examples/plugin` is a complete, tested plugin (shift light from rpm, over CAN too).
+**Pages.** A module can add a page to loom's UI by registering its own handler, usually a
+mux, from `Run`. It appears under Devices in the menu, at `/m/<module name>/`:
+
+```go
+mux := http.NewServeMux()
+mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+	sdk.UseLayout(w) // place this HTML inside loom's page; omit it to send a response as is
+	io.WriteString(w, `<h1 class="page-title">Seat</h1><div class="card">...</div>`)
+})
+mux.HandleFunc("POST /move", s.move)
+err := h.ServePage(sdk.Page{Title: "Seat", Handler: mux}) // sdk.ErrUnsupported on an older loom
+```
+
+loom removes the prefix, so use relative links (`fetch("move")`). Streaming works. The
+classes listed at `sdk.UseLayout` match loom's look, and Alpine.js and htmx are loaded.
+Plugins are trusted programs: their pages can do anything loom's own pages can. While a
+module restarts, loom shows its last error in place of the page.
+
+- `examples/plugin` is a complete, tested plugin (shift light from rpm, over CAN too, with
+  a page).
   Copy it to start a new repository.
 - `sdk/sdktest` is an in-memory host for unit tests: inject signals and frames, then
   check what the module published and sent.

@@ -25,6 +25,10 @@ type Env struct {
 	Log   *slog.Logger
 	CAN   *can.Hub     // shared CAN ports, by name from [[can]] config
 	Calib *calib.Store // axis calibrations, edited from the UI
+
+	// ServePage shows the HTTP server on a unix socket as the module's page,
+	// until the module stops. Nil when there is no UI.
+	ServePage func(title, socket string)
 }
 
 // Module is a running unit. Run blocks until ctx is cancelled or the module

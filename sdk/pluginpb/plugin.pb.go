@@ -533,6 +533,7 @@ type Start struct {
 	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"` // instance name from config
 	OptionsToml   string                 `protobuf:"bytes,3,opt,name=options_toml,json=optionsToml,proto3" json:"options_toml,omitempty"`
+	Pages         bool                   `protobuf:"varint,4,opt,name=pages,proto3" json:"pages,omitempty"` // this loom can show module pages (ServePage)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -586,6 +587,13 @@ func (x *Start) GetOptionsToml() string {
 		return x.OptionsToml
 	}
 	return ""
+}
+
+func (x *Start) GetPages() bool {
+	if x != nil {
+		return x.Pages
+	}
+	return false
 }
 
 // A batch for subscription `sub`.
@@ -693,7 +701,7 @@ func (x *Frames) GetFrames() []*Frame {
 	return nil
 }
 
-// Answer to a request (CAN send, subscribe) with the same id.
+// Answer to a request (CAN send, subscribe, serve page) with the same id.
 type Reply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Request       uint32                 `protobuf:"varint,1,opt,name=request,proto3" json:"request,omitempty"`
@@ -757,6 +765,7 @@ type ModuleMessage struct {
 	//	*ModuleMessage_CanSend
 	//	*ModuleMessage_Unsubscribe
 	//	*ModuleMessage_Log
+	//	*ModuleMessage_ServePage
 	Msg           isModuleMessage_Msg `protobuf_oneof:"msg"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -853,6 +862,15 @@ func (x *ModuleMessage) GetLog() *Log {
 	return nil
 }
 
+func (x *ModuleMessage) GetServePage() *ServePage {
+	if x != nil {
+		if x, ok := x.Msg.(*ModuleMessage_ServePage); ok {
+			return x.ServePage
+		}
+	}
+	return nil
+}
+
 type isModuleMessage_Msg interface {
 	isModuleMessage_Msg()
 }
@@ -881,6 +899,10 @@ type ModuleMessage_Log struct {
 	Log *Log `protobuf:"bytes,6,opt,name=log,proto3,oneof"`
 }
 
+type ModuleMessage_ServePage struct {
+	ServePage *ServePage `protobuf:"bytes,7,opt,name=serve_page,json=servePage,proto3,oneof"`
+}
+
 func (*ModuleMessage_Publish) isModuleMessage_Msg() {}
 
 func (*ModuleMessage_Subscribe) isModuleMessage_Msg() {}
@@ -892,6 +914,8 @@ func (*ModuleMessage_CanSend) isModuleMessage_Msg() {}
 func (*ModuleMessage_Unsubscribe) isModuleMessage_Msg() {}
 
 func (*ModuleMessage_Log) isModuleMessage_Msg() {}
+
+func (*ModuleMessage_ServePage) isModuleMessage_Msg() {}
 
 type Publish struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1179,6 +1203,71 @@ func (x *CANSend) GetFrames() []*Frame {
 	return nil
 }
 
+// Show a page in loom's UI at /m/<module name>/. The module serves HTTP on
+// a unix socket and loom forwards requests to it with that prefix removed
+// (it is sent as X-Forwarded-Prefix). A response with the header
+// "Loom-Layout: page" is placed inside loom's own page layout. Only send
+// this when Start.pages is set: older versions of loom don't answer it.
+type ServePage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Request       uint32                 `protobuf:"varint,1,opt,name=request,proto3" json:"request,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`   // menu entry
+	Socket        string                 `protobuf:"bytes,3,opt,name=socket,proto3" json:"socket,omitempty"` // absolute path
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServePage) Reset() {
+	*x = ServePage{}
+	mi := &file_plugin_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServePage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServePage) ProtoMessage() {}
+
+func (x *ServePage) ProtoReflect() protoreflect.Message {
+	mi := &file_plugin_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServePage.ProtoReflect.Descriptor instead.
+func (*ServePage) Descriptor() ([]byte, []int) {
+	return file_plugin_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ServePage) GetRequest() uint32 {
+	if x != nil {
+		return x.Request
+	}
+	return 0
+}
+
+func (x *ServePage) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ServePage) GetSocket() string {
+	if x != nil {
+		return x.Socket
+	}
+	return ""
+}
+
 type Unsubscribe struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Sub           uint32                 `protobuf:"varint,1,opt,name=sub,proto3" json:"sub,omitempty"`
@@ -1188,7 +1277,7 @@ type Unsubscribe struct {
 
 func (x *Unsubscribe) Reset() {
 	*x = Unsubscribe{}
-	mi := &file_plugin_proto_msgTypes[18]
+	mi := &file_plugin_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1200,7 +1289,7 @@ func (x *Unsubscribe) String() string {
 func (*Unsubscribe) ProtoMessage() {}
 
 func (x *Unsubscribe) ProtoReflect() protoreflect.Message {
-	mi := &file_plugin_proto_msgTypes[18]
+	mi := &file_plugin_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1213,7 +1302,7 @@ func (x *Unsubscribe) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Unsubscribe.ProtoReflect.Descriptor instead.
 func (*Unsubscribe) Descriptor() ([]byte, []int) {
-	return file_plugin_proto_rawDescGZIP(), []int{18}
+	return file_plugin_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Unsubscribe) GetSub() uint32 {
@@ -1234,7 +1323,7 @@ type Log struct {
 
 func (x *Log) Reset() {
 	*x = Log{}
-	mi := &file_plugin_proto_msgTypes[19]
+	mi := &file_plugin_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1246,7 +1335,7 @@ func (x *Log) String() string {
 func (*Log) ProtoMessage() {}
 
 func (x *Log) ProtoReflect() protoreflect.Message {
-	mi := &file_plugin_proto_msgTypes[19]
+	mi := &file_plugin_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1259,7 +1348,7 @@ func (x *Log) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Log.ProtoReflect.Descriptor instead.
 func (*Log) Descriptor() ([]byte, []int) {
-	return file_plugin_proto_rawDescGZIP(), []int{19}
+	return file_plugin_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Log) GetLevel() int32 {
@@ -1318,11 +1407,12 @@ const file_plugin_proto_rawDesc = "" +
 	"\asignals\x18\x02 \x01(\v2\x17.loom.plugin.v1.SignalsH\x00R\asignals\x120\n" +
 	"\x06frames\x18\x03 \x01(\v2\x16.loom.plugin.v1.FramesH\x00R\x06frames\x12-\n" +
 	"\x05reply\x18\x04 \x01(\v2\x15.loom.plugin.v1.ReplyH\x00R\x05replyB\x05\n" +
-	"\x03msg\"R\n" +
+	"\x03msg\"h\n" +
 	"\x05Start\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12!\n" +
-	"\foptions_toml\x18\x03 \x01(\tR\voptionsToml\"M\n" +
+	"\foptions_toml\x18\x03 \x01(\tR\voptionsToml\x12\x14\n" +
+	"\x05pages\x18\x04 \x01(\bR\x05pages\"M\n" +
 	"\aSignals\x12\x10\n" +
 	"\x03sub\x18\x01 \x01(\rR\x03sub\x120\n" +
 	"\asignals\x18\x02 \x03(\v2\x16.loom.plugin.v1.SignalR\asignals\"I\n" +
@@ -1331,14 +1421,16 @@ const file_plugin_proto_rawDesc = "" +
 	"\x06frames\x18\x02 \x03(\v2\x15.loom.plugin.v1.FrameR\x06frames\"7\n" +
 	"\x05Reply\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\rR\arequest\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xeb\x02\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\xa7\x03\n" +
 	"\rModuleMessage\x123\n" +
 	"\apublish\x18\x01 \x01(\v2\x17.loom.plugin.v1.PublishH\x00R\apublish\x129\n" +
 	"\tsubscribe\x18\x02 \x01(\v2\x19.loom.plugin.v1.SubscribeH\x00R\tsubscribe\x12C\n" +
 	"\rcan_subscribe\x18\x03 \x01(\v2\x1c.loom.plugin.v1.CANSubscribeH\x00R\fcanSubscribe\x124\n" +
 	"\bcan_send\x18\x04 \x01(\v2\x17.loom.plugin.v1.CANSendH\x00R\acanSend\x12?\n" +
 	"\vunsubscribe\x18\x05 \x01(\v2\x1b.loom.plugin.v1.UnsubscribeH\x00R\vunsubscribe\x12'\n" +
-	"\x03log\x18\x06 \x01(\v2\x13.loom.plugin.v1.LogH\x00R\x03logB\x05\n" +
+	"\x03log\x18\x06 \x01(\v2\x13.loom.plugin.v1.LogH\x00R\x03log\x12:\n" +
+	"\n" +
+	"serve_page\x18\a \x01(\v2\x19.loom.plugin.v1.ServePageH\x00R\tservePageB\x05\n" +
 	"\x03msg\";\n" +
 	"\aPublish\x120\n" +
 	"\asignals\x18\x01 \x03(\v2\x16.loom.plugin.v1.SignalR\asignals\"A\n" +
@@ -1358,7 +1450,11 @@ const file_plugin_proto_rawDesc = "" +
 	"\aCANSend\x12\x18\n" +
 	"\arequest\x18\x01 \x01(\rR\arequest\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\tR\x04port\x12-\n" +
-	"\x06frames\x18\x03 \x03(\v2\x15.loom.plugin.v1.FrameR\x06frames\"\x1f\n" +
+	"\x06frames\x18\x03 \x03(\v2\x15.loom.plugin.v1.FrameR\x06frames\"S\n" +
+	"\tServePage\x12\x18\n" +
+	"\arequest\x18\x01 \x01(\rR\arequest\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06socket\x18\x03 \x01(\tR\x06socket\"\x1f\n" +
 	"\vUnsubscribe\x12\x10\n" +
 	"\x03sub\x18\x01 \x01(\rR\x03sub\"C\n" +
 	"\x03Log\x12\x14\n" +
@@ -1382,7 +1478,7 @@ func file_plugin_proto_rawDescGZIP() []byte {
 	return file_plugin_proto_rawDescData
 }
 
-var file_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_plugin_proto_goTypes = []any{
 	(*DescribeRequest)(nil), // 0: loom.plugin.v1.DescribeRequest
 	(*Description)(nil),     // 1: loom.plugin.v1.Description
@@ -1402,8 +1498,9 @@ var file_plugin_proto_goTypes = []any{
 	(*CANFilter)(nil),       // 15: loom.plugin.v1.CANFilter
 	(*CANSubscribe)(nil),    // 16: loom.plugin.v1.CANSubscribe
 	(*CANSend)(nil),         // 17: loom.plugin.v1.CANSend
-	(*Unsubscribe)(nil),     // 18: loom.plugin.v1.Unsubscribe
-	(*Log)(nil),             // 19: loom.plugin.v1.Log
+	(*ServePage)(nil),       // 18: loom.plugin.v1.ServePage
+	(*Unsubscribe)(nil),     // 19: loom.plugin.v1.Unsubscribe
+	(*Log)(nil),             // 20: loom.plugin.v1.Log
 }
 var file_plugin_proto_depIdxs = []int32{
 	2,  // 0: loom.plugin.v1.Description.types:type_name -> loom.plugin.v1.ModuleType
@@ -1417,22 +1514,23 @@ var file_plugin_proto_depIdxs = []int32{
 	14, // 8: loom.plugin.v1.ModuleMessage.subscribe:type_name -> loom.plugin.v1.Subscribe
 	16, // 9: loom.plugin.v1.ModuleMessage.can_subscribe:type_name -> loom.plugin.v1.CANSubscribe
 	17, // 10: loom.plugin.v1.ModuleMessage.can_send:type_name -> loom.plugin.v1.CANSend
-	18, // 11: loom.plugin.v1.ModuleMessage.unsubscribe:type_name -> loom.plugin.v1.Unsubscribe
-	19, // 12: loom.plugin.v1.ModuleMessage.log:type_name -> loom.plugin.v1.Log
-	5,  // 13: loom.plugin.v1.Publish.signals:type_name -> loom.plugin.v1.Signal
-	15, // 14: loom.plugin.v1.CANSubscribe.filters:type_name -> loom.plugin.v1.CANFilter
-	6,  // 15: loom.plugin.v1.CANSend.frames:type_name -> loom.plugin.v1.Frame
-	0,  // 16: loom.plugin.v1.Plugin.Describe:input_type -> loom.plugin.v1.DescribeRequest
-	3,  // 17: loom.plugin.v1.Plugin.Check:input_type -> loom.plugin.v1.CheckRequest
-	7,  // 18: loom.plugin.v1.Plugin.Run:input_type -> loom.plugin.v1.HostMessage
-	1,  // 19: loom.plugin.v1.Plugin.Describe:output_type -> loom.plugin.v1.Description
-	4,  // 20: loom.plugin.v1.Plugin.Check:output_type -> loom.plugin.v1.CheckResponse
-	12, // 21: loom.plugin.v1.Plugin.Run:output_type -> loom.plugin.v1.ModuleMessage
-	19, // [19:22] is the sub-list for method output_type
-	16, // [16:19] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	19, // 11: loom.plugin.v1.ModuleMessage.unsubscribe:type_name -> loom.plugin.v1.Unsubscribe
+	20, // 12: loom.plugin.v1.ModuleMessage.log:type_name -> loom.plugin.v1.Log
+	18, // 13: loom.plugin.v1.ModuleMessage.serve_page:type_name -> loom.plugin.v1.ServePage
+	5,  // 14: loom.plugin.v1.Publish.signals:type_name -> loom.plugin.v1.Signal
+	15, // 15: loom.plugin.v1.CANSubscribe.filters:type_name -> loom.plugin.v1.CANFilter
+	6,  // 16: loom.plugin.v1.CANSend.frames:type_name -> loom.plugin.v1.Frame
+	0,  // 17: loom.plugin.v1.Plugin.Describe:input_type -> loom.plugin.v1.DescribeRequest
+	3,  // 18: loom.plugin.v1.Plugin.Check:input_type -> loom.plugin.v1.CheckRequest
+	7,  // 19: loom.plugin.v1.Plugin.Run:input_type -> loom.plugin.v1.HostMessage
+	1,  // 20: loom.plugin.v1.Plugin.Describe:output_type -> loom.plugin.v1.Description
+	4,  // 21: loom.plugin.v1.Plugin.Check:output_type -> loom.plugin.v1.CheckResponse
+	12, // 22: loom.plugin.v1.Plugin.Run:output_type -> loom.plugin.v1.ModuleMessage
+	20, // [20:23] is the sub-list for method output_type
+	17, // [17:20] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_plugin_proto_init() }
@@ -1453,6 +1551,7 @@ func file_plugin_proto_init() {
 		(*ModuleMessage_CanSend)(nil),
 		(*ModuleMessage_Unsubscribe)(nil),
 		(*ModuleMessage_Log)(nil),
+		(*ModuleMessage_ServePage)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1460,7 +1559,7 @@ func file_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_plugin_proto_rawDesc), len(file_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

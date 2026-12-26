@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @source "../templates";
 @source "../static/js";
+/* Classes promised to plugin pages (sdk.UseLayout), used here or not. */
+@source inline("page-title card card-title badge code kbd input btn btn-primary");
 
 @layer components {
   .nav-link { @apply block rounded-md px-3 py-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100; }

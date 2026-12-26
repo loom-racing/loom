@@ -69,6 +69,7 @@ message Start {
   string type = 1;
   string name = 2; // instance name from config
   string options_toml = 3;
+  bool pages = 4; // this loom can show module pages (ServePage)
 }
 
 // A batch for subscription `sub`.
@@ -82,7 +83,7 @@ message Frames {
   repeated Frame frames = 2;
 }
 
-// Answer to a request (CAN send, subscribe) with the same id.
+// Answer to a request (CAN send, subscribe, serve page) with the same id.
 message Reply {
   uint32 request = 1;
   string error = 2;
@@ -97,6 +98,7 @@ message ModuleMessage {
     CANSend can_send = 4;
     Unsubscribe unsubscribe = 5;
     Log log = 6;
+    ServePage serve_page = 7;
   }
 }
 
@@ -128,6 +130,17 @@ message CANSend {
   uint32 request = 1;
   string port = 2;
   repeated Frame frames = 3;
+}
+
+// Show a page in loom's UI at /m/<module name>/. The module serves HTTP on
+// a unix socket and loom forwards requests to it with that prefix removed
+// (it is sent as X-Forwarded-Prefix). A response with the header
+// "Loom-Layout: page" is placed inside loom's own page layout. Only send
+// this when Start.pages is set: older versions of loom don't answer it.
+message ServePage {
+  uint32 request = 1;
+  string title = 2; // menu entry
+  string socket = 3; // absolute path
 }
 
 message Unsubscribe {

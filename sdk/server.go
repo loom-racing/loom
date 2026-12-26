@@ -50,7 +50,7 @@ func (s *server) Run(stream pb.Plugin_RunServer) error {
 
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
-	h := newStreamHost(start.Name, stream)
+	h := newStreamHost(start.Name, start.Pages, stream)
 	go func() {
 		h.recvLoop()
 		cancel() // the host closed the stream: stop the module
@@ -79,6 +79,7 @@ func runModule(ctx context.Context, m Module, h Host) (err error) {
 // streamHost implements Host over one Run stream.
 type streamHost struct {
 	name   string
+	pages  bool // loom supports ServePage
 	stream pb.Plugin_RunServer
 	log    *slog.Logger
 
@@ -90,11 +91,12 @@ type streamHost struct {
 	pending map[uint32]chan string
 	sigSubs map[uint32]chan []Signal
 	frmSubs map[uint32]chan []Frame
+	page    *pageServer
 }
 
-func newStreamHost(name string, stream pb.Plugin_RunServer) *streamHost {
+func newStreamHost(name string, pages bool, stream pb.Plugin_RunServer) *streamHost {
 	h := &streamHost{
-		name: name, stream: stream,
+		name: name, pages: pages, stream: stream,
 		pending: map[uint32]chan string{},
 		sigSubs: map[uint32]chan []Signal{},
 		frmSubs: map[uint32]chan []Frame{},
@@ -183,7 +185,7 @@ func (h *streamHost) recvLoop() {
 	}
 }
 
-// shutdown fails pending requests and closes subscriptions.
+// shutdown fails pending requests, closes subscriptions and stops the page.
 func (h *streamHost) shutdown() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -202,6 +204,10 @@ func (h *streamHost) shutdown() {
 	for id, c := range h.frmSubs {
 		close(c)
 		delete(h.frmSubs, id)
+	}
+	if h.page != nil {
+		h.page.close()
+		h.page = nil
 	}
 }
 

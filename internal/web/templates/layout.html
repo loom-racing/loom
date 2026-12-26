@@ -24,6 +24,14 @@
         <li><a href="/can" class="nav-link {{if eq .Page "can"}}nav-active{{end}}">CAN workbench</a></li>
         <li><a href="/config" class="nav-link {{if eq .Page "config"}}nav-active{{end}}">Config</a></li>
       </ul>
+      {{- with .Devices}}
+      <div class="mb-1 mt-6 px-3 text-xs font-semibold uppercase tracking-wider text-zinc-500">Devices</div>
+      <ul class="space-y-1 text-sm">
+        {{- range .}}
+        <li><a href="{{.URL}}" class="nav-link {{if eq $.Page .Page}}nav-active{{end}}">{{.Title}}</a></li>
+        {{- end}}
+      </ul>
+      {{- end}}
     </nav>
     <main class="min-w-0 flex-1 overflow-y-auto p-8">
       {{template "content" .}}

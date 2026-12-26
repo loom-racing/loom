@@ -85,6 +85,11 @@ type Host interface {
 
 	// CAN accesses a CAN port by its name from loom's [[can]] config.
 	CAN(port string) CANPort
+
+	// ServePage adds a page to loom's UI at /m/<module name>/, served by the
+	// module's own handler until the module stops. Call it once, from Run.
+	// It returns ErrUnsupported on a loom without page support.
+	ServePage(p Page) error
 }
 
 // CANPort sends and receives frames on one CAN port.

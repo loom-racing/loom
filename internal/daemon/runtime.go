@@ -119,6 +119,9 @@ func (d *Daemon) startRuntime(parent context.Context, cfg *config.Config) (*runt
 		env := module.Env{
 			Name: bm.cfg.Name, Bus: d.Bus, CAN: hub, Calib: d.Calib,
 			Log: d.Log.With("module", bm.cfg.Name),
+			ServePage: func(title, socket string) {
+				d.setModule(st, func() { st.PageTitle, st.PageSocket = title, socket })
+			},
 		}
 		rt.wg.Go(func() { d.supervise(ctx, bm.mod, env, st) })
 	}
@@ -144,6 +147,7 @@ func (d *Daemon) supervise(ctx context.Context, m module.Module, env module.Env,
 		err := runSafely(ctx, m, env)
 		d.setModule(st, func() {
 			st.Running = false
+			st.PageSocket = ""
 			if err != nil {
 				st.LastErr = err.Error()
 			}

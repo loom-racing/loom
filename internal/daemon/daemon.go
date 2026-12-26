@@ -36,6 +36,11 @@ type ModuleState struct {
 	Running  bool
 	LastErr  string
 	Restarts int
+
+	// The module's own page (see sdk.Page). The title stays while the
+	// module restarts; the socket is only set while the page is served.
+	PageTitle  string
+	PageSocket string
 }
 
 // Session is the currently running game, if any.

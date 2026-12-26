@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"path"
 	"sync"
@@ -36,6 +37,8 @@ type Host struct {
 	// Missing CAN ports make Send/Subscribe fail when true, like loom does
 	// for ports that aren't configured. Default: ports are created on use.
 	StrictPorts bool
+
+	page *sdk.Page
 }
 
 type sigSub struct {
@@ -173,6 +176,35 @@ func (h *Host) Port(name string) *Port {
 		h.ports[name] = p
 	}
 	return p
+}
+
+// ServePage records the module's page (see Page).
+func (h *Host) ServePage(p sdk.Page) error {
+	if p.Title == "" || p.Handler == nil {
+		return errors.New("a page needs a title and a handler")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.page != nil {
+		return errors.New("the module already has a page")
+	}
+	h.page = &p
+	return nil
+}
+
+// Page returns the handler the module passed to ServePage, or nil. Call it
+// with paths as the module sees them ("/" is the page itself).
+//
+//	h.WaitFor(t, func() bool { return h.Page() != nil })
+//	rec := httptest.NewRecorder()
+//	h.Page().ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+func (h *Host) Page() http.Handler {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.page == nil {
+		return nil
+	}
+	return h.page.Handler
 }
 
 // Start runs m in the background. The returned stop function cancels it
